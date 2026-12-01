@@ -464,10 +464,17 @@ DBG(printf("glPopAttrib()\n");)
                     }
                 }
             }
-            glstate->enable.texgen_r[a] = cur->texgen_r[a];
-            glstate->enable.texgen_s[a] = cur->texgen_s[a];
-            glstate->enable.texgen_t[a] = cur->texgen_t[a];
-            glstate->enable.texgen_q[a] = cur->texgen_q[a];
+            if (glstate->enable.texgen_r[a] != cur->texgen_r[a] ||
+                glstate->enable.texgen_s[a] != cur->texgen_s[a] ||
+                glstate->enable.texgen_t[a] != cur->texgen_t[a] ||
+                glstate->enable.texgen_q[a] != cur->texgen_q[a]) {
+                if (glstate->texture.active != a)
+                    gl4es_glActiveTexture(GL_TEXTURE0 + a);
+                enable_disable(GL_TEXTURE_GEN_R, cur->texgen_r[a]);
+                enable_disable(GL_TEXTURE_GEN_S, cur->texgen_s[a]);
+                enable_disable(GL_TEXTURE_GEN_T, cur->texgen_t[a]);
+                enable_disable(GL_TEXTURE_GEN_Q, cur->texgen_q[a]);
+            }
         }
         if (glstate->texture.active != old_tex) gl4es_glActiveTexture(GL_TEXTURE0+old_tex);
     }
@@ -612,11 +619,34 @@ DBG(printf("glPopAttrib()\n");)
         int a;
         //TODO: Enable bit for the 4 texture coordinates
         for (a=0; a<hardext.maxtex; a++) {
-            glstate->enable.texgen_r[a] = cur->texgen_r[a];
-            glstate->enable.texgen_s[a] = cur->texgen_s[a];
-            glstate->enable.texgen_t[a] = cur->texgen_t[a];
-            glstate->enable.texgen_q[a] = cur->texgen_q[a];
+            if (glstate->enable.texgen_r[a] != cur->texgen_r[a] ||
+                glstate->enable.texgen_s[a] != cur->texgen_s[a] ||
+                glstate->enable.texgen_t[a] != cur->texgen_t[a] ||
+                glstate->enable.texgen_q[a] != cur->texgen_q[a]) {
+                if (glstate->texture.active != a)
+                    gl4es_glActiveTexture(GL_TEXTURE0 + a);
+                enable_disable(GL_TEXTURE_GEN_R, cur->texgen_r[a]);
+                enable_disable(GL_TEXTURE_GEN_S, cur->texgen_s[a]);
+                enable_disable(GL_TEXTURE_GEN_T, cur->texgen_t[a]);
+                enable_disable(GL_TEXTURE_GEN_Q, cur->texgen_q[a]);
+            }
             glstate->texgen[a] = cur->texgen[a];   // all mode and planes per texture in 1 line
+            if (glstate->fpe_state) {
+                #define TG_MODE(dst, src) do { \
+                    switch (src) { \
+                        case GL_OBJECT_LINEAR: dst = FPE_TG_OBJLINEAR; break; \
+                        case GL_EYE_LINEAR:    dst = FPE_TG_EYELINEAR; break; \
+                        case GL_SPHERE_MAP:    dst = FPE_TG_SPHEREMAP; break; \
+                        case GL_NORMAL_MAP:    dst = FPE_TG_NORMALMAP; break; \
+                        case GL_REFLECTION_MAP:dst = FPE_TG_REFLECMAP; break; \
+                    } \
+                } while (0)
+                TG_MODE(glstate->fpe_state->texgen[a].texgen_s_mode, cur->texgen[a].S);
+                TG_MODE(glstate->fpe_state->texgen[a].texgen_t_mode, cur->texgen[a].T);
+                TG_MODE(glstate->fpe_state->texgen[a].texgen_r_mode, cur->texgen[a].R);
+                TG_MODE(glstate->fpe_state->texgen[a].texgen_q_mode, cur->texgen[a].Q);
+                #undef TG_MODE
+            }
             // restore through gl4es_glTexEnv* (not a struct copy): they also
             // refresh the fpe_state bits the shader generator reads
             if (cur->texenv_mode[a] != glstate->texenv[a].env.mode) {

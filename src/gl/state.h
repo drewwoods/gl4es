@@ -92,13 +92,15 @@ typedef struct {
     GLuint unpack_row_length,
            unpack_skip_pixels,
            unpack_skip_rows,
-           unpack_image_height;
+           unpack_image_height,
+           unpack_skip_images;
     GLboolean unpack_lsb_first;
     // TODO: use those values
     GLuint pack_row_length,
            pack_skip_pixels,
            pack_skip_rows,
-           pack_image_height;
+           pack_image_height,
+           pack_skip_images;
     GLuint  pack_align,
             unpack_align;            
     GLboolean pack_lsb_first;

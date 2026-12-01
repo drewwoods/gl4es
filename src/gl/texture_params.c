@@ -185,9 +185,13 @@ void APIENTRY_GL4ES gl4es_glBindTexture(GLenum target, GLuint texture) {
     } else {
         int tex_changed = 1;
         gltexture_t *tex = NULL;
+        if (target == GL_TEXTURE_3D)
+            gl4es_probe_tex3d();
         const GLuint itarget = what_target(target);
 
         tex = gl4es_getTexture(target, texture);
+        if (tex && tex != glstate->texture.zero && !tex->target)
+            tex->target = target;
         if (glstate->texture.bound[glstate->texture.active][itarget] == tex)
             return;
         
@@ -288,17 +292,29 @@ GLenum get_texture_wrap_t(gltexture_t* texture, glsampler_t *sampler)
 {
     return get_texture_wrap(sampler->wrap_t, texture);
 }
+GLenum get_texture_wrap_r(gltexture_t* texture, glsampler_t *sampler)
+{
+    return get_texture_wrap(sampler->wrap_r, texture);
+}
 // TODO: also glTexParameterf(v)?
 void APIENTRY_GL4ES gl4es_glTexParameterfv(GLenum target, GLenum pname, const GLfloat *params) {
     DBG(printf("glTexParameterfv(%s, %s, [%f(%s)...])\n", PrintEnum(target), PrintEnum(pname), params[0], PrintEnum(params[0]));)
     if(!glstate->list.pending) {
         PUSH_IF_COMPILING(glTexParameterfv);
     }
+    if (target == GL_TEXTURE_3D)
+        gl4es_probe_tex3d();
     noerrorShim();
     const GLint itarget = what_target(target);
     const GLuint rtarget = map_tex_target(target);
     gltexture_t *texture = glstate->texture.bound[glstate->texture.active][itarget];
-    if(!samplerParameterfv(&texture->sampler, pname, params)) {
+    if(samplerParameterfv(&texture->sampler, pname, params)) {
+        FLUSH_BEGINEND;
+        if (glstate->bound_changed < (int)glstate->texture.active + 1)
+            glstate->bound_changed = glstate->texture.active + 1;
+        return;
+    }
+    {
         LOAD_GLES(glTexParameterfv);
         GLint param = params[0];
         switch (pname) {
@@ -392,8 +408,16 @@ void APIENTRY_GL4ES gl4es_glDeleteTextures(GLsizei n, const GLuint *textures) {
                         glstate->actual_tex2d[a] = 0;
                         found = 1;
                     }
-                    if(found)
-                        glstate->bound_changed = a+1;
+                    if(glstate->actual_tex3d && glstate->actual_tex3d[a]==tex->glname) {
+                        glstate->actual_tex3d[a] = 0;
+                        found = 1;
+                    }
+                    if(found) {
+                        if(glstate->bound_changed < a+1)
+                            glstate->bound_changed = a+1;
+                        if(glstate->fpe_state && glstate->fpe_bound_changed < a+1)
+                            glstate->fpe_bound_changed = a+1;
+                    }
                 }
                 gles_glDeleteTextures(1, &tex->glname);
                 // check if renderbuffer where associeted
@@ -478,15 +502,18 @@ void APIENTRY_GL4ES gl4es_glGetTexLevelParameterfv(GLenum target, GLint level, G
     DBG(printf("glGetTexLevelParameteriv(%s, %d, %s, %p)\n", PrintEnum(target), level, PrintEnum(pname), params);)
     // simplification: (mostly) not taking "target" into account here
     FLUSH_BEGINEND;
+    if (target == GL_TEXTURE_3D || target == GL_PROXY_TEXTURE_3D)
+        gl4es_probe_tex3d();
     *params = 0;
     noerrorShim();
     const GLuint itarget = what_target(target);
     const GLuint rtarget = map_tex_target(target);
+    const int is_proxy = (rtarget == GL_PROXY_TEXTURE_2D || rtarget == GL_PROXY_TEXTURE_3D);
     gltexture_t* bound = glstate->texture.bound[glstate->texture.active][itarget];
     if(!getSamplerParameterfv(&bound->sampler, pname, params)) {
         switch (pname) {
             case GL_TEXTURE_WIDTH:
-                if (rtarget==GL_PROXY_TEXTURE_2D)
+                if (is_proxy)
                     (*params) = nlevel(glstate->proxy_width,level);
                 else {
                     (*params) = nlevel((bound)?bound->width:hardext.maxsize,level);
@@ -495,7 +522,7 @@ void APIENTRY_GL4ES gl4es_glGetTexLevelParameterfv(GLenum target, GLint level, G
                 }
                 break;
             case GL_TEXTURE_HEIGHT: 
-                if (rtarget==GL_PROXY_TEXTURE_2D)
+                if (is_proxy)
                     (*params) = nlevel(glstate->proxy_height,level);
                 else {
                     (*params) = nlevel((bound)?bound->height:hardext.maxsize,level); 
@@ -504,7 +531,7 @@ void APIENTRY_GL4ES gl4es_glGetTexLevelParameterfv(GLenum target, GLint level, G
                 }
                 break;
             case GL_TEXTURE_INTERNAL_FORMAT:
-                if (rtarget==GL_PROXY_TEXTURE_2D)
+                if (is_proxy)
                     (*params) = glstate->proxy_intformat;
                 else {
                     if (bound->compressed)
@@ -524,7 +551,14 @@ void APIENTRY_GL4ES gl4es_glGetTexLevelParameterfv(GLenum target, GLint level, G
                 }
                 break;
             case GL_TEXTURE_DEPTH:
-                (*params) = 0;
+                if (rtarget == GL_PROXY_TEXTURE_3D)
+                    (*params) = nlevel(glstate->proxy_depth, level);
+                else if (target == GL_TEXTURE_3D && hardext.tex3d) {
+                    (*params) = nlevel((bound && bound->valid) ? bound->depth : 0, level);
+                    if (level && bound && !(bound->mipmap_auto || bound->mipmap_need))
+                        (*params) = 0;
+                } else
+                    (*params) = 0;
                 break;
             case GL_TEXTURE_RED_TYPE:
             case GL_TEXTURE_GREEN_TYPE:
@@ -660,6 +694,9 @@ void APIENTRY_GL4ES gl4es_glPixelStorei(GLenum pname, GLint param) {
         case GL_UNPACK_IMAGE_HEIGHT:
             glstate->texture.unpack_image_height = param;
             return;
+        case GL_UNPACK_SKIP_IMAGES:
+            glstate->texture.unpack_skip_images = param;
+            return;
         case GL_UNPACK_SWAP_BYTES:
         case GL_PACK_SWAP_BYTES:
             // Fake... TODO?
@@ -679,6 +716,9 @@ void APIENTRY_GL4ES gl4es_glPixelStorei(GLenum pname, GLint param) {
             return;
         case GL_PACK_IMAGE_HEIGHT:
             glstate->texture.pack_image_height = param;
+            return;
+        case GL_PACK_SKIP_IMAGES:
+            glstate->texture.pack_skip_images = param;
             return;
         case GL_PACK_ALIGNMENT:
             if(glstate->texture.pack_align==param)
@@ -715,9 +755,20 @@ void realize_bound(int TMU, GLenum target) {
     LOAD_GLES(glDisable);
 #endif
     switch (target) {
+        case GL_TEXTURE_3D:
+            if (hardext.tex3d) {
+                if (glstate->actual_tex3d[TMU] != t) {
+                    realize_active();
+                    gles_glBindTexture(GL_TEXTURE_3D, t);
+                    glstate->actual_tex3d[TMU] = t;
+                    if (glstate->bound_changed < TMU+1)
+                        glstate->bound_changed = TMU+1;
+                }
+                break;
+            }
+            // fall through to GL_TEXTURE_2D emulation when 3D textures are unavailable
         case GL_TEXTURE_1D:
         case GL_TEXTURE_2D:
-        case GL_TEXTURE_3D:
         case GL_TEXTURE_RECTANGLE_ARB:
 #ifdef TEXSTREAM
             if(glstate->bound_stream[TMU]) {
@@ -771,76 +822,59 @@ void realize_1texture(GLenum target, int wantedTMU, gltexture_t* tex, glsampler_
     GLuint oldtex = 0;
     int TMU = (wantedTMU==-1)?glstate->gleshard->active:wantedTMU;
     GLenum param;
+    #define ENSURE_BOUND_FOR_PARAM() do { \
+        if (wantedTMU == -1) { \
+            realize_textures(0); \
+            gltexture_t *bound = glstate->texture.bound[TMU][what_target(target)]; \
+            oldtex = (target == GL_TEXTURE_3D && hardext.tex3d) ? glstate->actual_tex3d[TMU] : bound->glname; \
+            if (oldtex != tex->glname) gles_glBindTexture(target, tex->glname); \
+            wantedTMU = -2; \
+        } \
+        if (glstate->gleshard->active != TMU) { \
+            glstate->gleshard->active = TMU; \
+            gles_glActiveTexture(GL_TEXTURE0 + TMU); \
+        } \
+    } while (0)
     param = get_texture_min_filter(tex, sampler);
     if(tex->actual.min_filter!=param) {
-        if(wantedTMU==-1) {
-            realize_textures(0);
-            gltexture_t *bound = glstate->texture.bound[TMU][ENABLED_TEX2D];
-            oldtex = bound->glname;
-            if (oldtex!=tex->glname) gles_glBindTexture(GL_TEXTURE_2D, tex->glname);
-            wantedTMU=-2;
-        }
-        DBG(printf("Adjusting %s[%d]:Texture[%u].min_filter = %s (binded=%u)\n", PrintEnum(target), TMU, tex->glname, PrintEnum(param), glstate->actual_tex2d[TMU]);)
-        if(glstate->gleshard->active!=TMU) {
-            glstate->gleshard->active = TMU;
-            gles_glActiveTexture(GL_TEXTURE0+TMU);
-        }
+        ENSURE_BOUND_FOR_PARAM();
+        DBG(printf("Adjusting %s[%d]:Texture[%u].min_filter = %s (binded=%u)\n", PrintEnum(target), TMU, tex->glname, PrintEnum(param), (target==GL_TEXTURE_3D && hardext.tex3d)?glstate->actual_tex3d[TMU]:glstate->actual_tex2d[TMU]);)
         gles_glTexParameteri(target, GL_TEXTURE_MIN_FILTER, param);
         tex->actual.min_filter=param;
     }
     param = sampler->mag_filter;
     if(tex->actual.mag_filter!=param) {
-        if(wantedTMU==-1) {
-            realize_textures(0);
-            gltexture_t *bound = glstate->texture.bound[TMU][ENABLED_TEX2D];
-            oldtex = bound->glname;
-            if (oldtex!=tex->glname) gles_glBindTexture(GL_TEXTURE_2D, tex->glname);
-            wantedTMU=-2;
-        }
+        ENSURE_BOUND_FOR_PARAM();
         DBG(printf("Adjusting %s[%d]:Texture[%u].mag_filter = %s (min=%s/%s)\n", PrintEnum(target), TMU, tex->glname, PrintEnum(param), PrintEnum(sampler->min_filter), PrintEnum(tex->actual.min_filter));)
-        if(glstate->gleshard->active!=TMU) {
-            glstate->gleshard->active = TMU;
-            gles_glActiveTexture(GL_TEXTURE0+TMU);
-        }
         gles_glTexParameteri(target, GL_TEXTURE_MAG_FILTER, param);
         tex->actual.mag_filter=param;
     }
     param = get_texture_wrap_s(tex, sampler);
     if(tex->actual.wrap_s!=param) {
-        if(wantedTMU==-1) {
-            realize_textures(0);
-            gltexture_t *bound = glstate->texture.bound[TMU][ENABLED_TEX2D];
-            oldtex = bound->glname;
-            if (oldtex!=tex->glname) gles_glBindTexture(GL_TEXTURE_2D, tex->glname);
-            wantedTMU=-2;
-        }
+        ENSURE_BOUND_FOR_PARAM();
         DBG(printf("Adjusting %s[%d]:Texture[%u].wrap_s = %s\n", PrintEnum(target), TMU, tex->glname, PrintEnum(param));)
-        if(glstate->gleshard->active!=TMU) {
-            glstate->gleshard->active = TMU;
-            gles_glActiveTexture(GL_TEXTURE0+TMU);
-        }
         gles_glTexParameteri(target, GL_TEXTURE_WRAP_S, param);
         tex->actual.wrap_s=param;
     }
     param = get_texture_wrap_t(tex, sampler);
     if(tex->actual.wrap_t!=param) {
-        if(wantedTMU==-1) {
-            realize_textures(0);
-            gltexture_t *bound = glstate->texture.bound[TMU][ENABLED_TEX2D];
-            oldtex = bound->glname;
-            if (oldtex!=tex->glname) gles_glBindTexture(GL_TEXTURE_2D, tex->glname);
-            wantedTMU=-2;
-        }
+        ENSURE_BOUND_FOR_PARAM();
         DBG(printf("Adjusting %s[%d]:Texture[%u].wrap_t = %s\n", PrintEnum(target), TMU, tex->glname, PrintEnum(param));)
-        if(glstate->gleshard->active!=TMU) {
-            glstate->gleshard->active = TMU;
-            gles_glActiveTexture(GL_TEXTURE0+TMU);
-        }
         gles_glTexParameteri(target, GL_TEXTURE_WRAP_T, param);
         tex->actual.wrap_t=param;
     }
+    if (target == GL_TEXTURE_3D && hardext.tex3d) {
+        param = get_texture_wrap_r(tex, sampler);
+        if (tex->actual.wrap_r != param) {
+            ENSURE_BOUND_FOR_PARAM();
+            DBG(printf("Adjusting %s[%d]:Texture[%u].wrap_r = %s\n", PrintEnum(target), TMU, tex->glname, PrintEnum(param));)
+            gles_glTexParameteri(target, GL_TEXTURE_WRAP_R, param);
+            tex->actual.wrap_r = param;
+        }
+    }
+    #undef ENSURE_BOUND_FOR_PARAM
     if(wantedTMU==-2) {
-        if (oldtex!=tex->glname) gles_glBindTexture(GL_TEXTURE_2D, oldtex);
+        if (oldtex!=tex->glname) gles_glBindTexture(target, oldtex);
     }
 }
 
@@ -856,10 +890,11 @@ void realize_textures(int drawing) {
     DBG(printf("realize_textures(%d), glstate->bound_changed=%d, glstate->enable.texture[0]=%X glsate->actual_tex2d[0]=%u\n", drawing, glstate->bound_changed, glstate->enable.texture[0], glstate->actual_tex2d[0]);)
 #endif
     for (int i=0; i<glstate->bound_changed; i++) {
-        // get highest priority texture unit
-        int tmp = glstate->enable.texture[glstate->texture.active];
+        // get highest priority 2D-mapped texture unit (when hardext.tex3d is active,
+        // GL_TEXTURE_3D has its own independent GLES binding slot handled below).
+        int tmp = glstate->enable.texture[i];
         int tgt = ENABLED_TEX2D; // default to TEX2D
-        if(IS_TEX3D(tmp))
+        if(!hardext.tex3d && IS_TEX3D(tmp))
             tgt = ENABLED_TEX3D;
         else if(IS_TEXTURE_RECTANGLE(tmp))
             tgt = ENABLED_TEXTURE_RECTANGLE;
@@ -927,14 +962,55 @@ void realize_textures(int drawing) {
                 tex->mipmap_need = (is_mipmap_needed(&tex->sampler) && (hardext.esversion!=1) && !tex->npot)?1:0;
             if(tex->mipmap_need && !tex->mipmap_done) {
                 if(!tex->mipmap_auto) {
+                    if(glstate->gleshard->active!=i) {
+                        glstate->gleshard->active = i;
+                        gles_glActiveTexture(GL_TEXTURE0+i);
+                    }
                     // should check if glGenerateMipmap exist, and fall back to no mipmap if not
                     LOAD_GLES2_OR_OES(glGenerateMipmap);
-                    gles_glGenerateMipmap(GL_TEXTURE_2D);
+                    if(gles_glGenerateMipmap)
+                        gles_glGenerateMipmap(target);
                 }
                 tex->mipmap_done = 1;
             }
         }
         realize_1texture(target, i, tex, glstate->samplers.sampler[i]);
+
+        // Handle independent GL_TEXTURE_3D binding and sampler state
+        if (hardext.tex3d) {
+            gltexture_t *tex3d = glstate->texture.bound[i][ENABLED_TEX3D];
+            GLuint t3d = tex3d->glname;
+            if (t3d != glstate->actual_tex3d[i]) {
+                if (glstate->gleshard->active != i) {
+                    glstate->gleshard->active = i;
+                    gles_glActiveTexture(GL_TEXTURE0 + i);
+                }
+                DBG(printf("Binding GL_TEXTURE_3D[%d]:Texture[%u] (sampler[%d]=%p)\n", i, t3d, i, glstate->samplers.sampler[i]);)
+                gles_glBindTexture(GL_TEXTURE_3D, t3d);
+                glstate->actual_tex3d[i] = t3d;
+            }
+            if (tex3d->glname && (tex3d->valid || tex3d->target == GL_TEXTURE_3D)) {
+                if (drawing && tex3d->valid) {
+                    if ((globals4es.automipmap==3) || ((globals4es.automipmap==1) && (tex3d->mipmap_auto==0)) || (tex3d->compressed && (tex3d->mipmap_auto==0)))
+                        tex3d->mipmap_need = 0;
+                    else
+                        tex3d->mipmap_need = (is_mipmap_needed(&tex3d->sampler) && (hardext.esversion!=1) && !tex3d->npot)?1:0;
+                    if (tex3d->mipmap_need && !tex3d->mipmap_done) {
+                        if (!tex3d->mipmap_auto) {
+                            if (glstate->gleshard->active != i) {
+                                glstate->gleshard->active = i;
+                                gles_glActiveTexture(GL_TEXTURE0 + i);
+                            }
+                            LOAD_GLES2_OR_OES(glGenerateMipmap);
+                            if (gles_glGenerateMipmap)
+                                gles_glGenerateMipmap(GL_TEXTURE_3D);
+                        }
+                        tex3d->mipmap_done = 1;
+                    }
+                }
+                realize_1texture(GL_TEXTURE_3D, i, tex3d, glstate->samplers.sampler[i]);
+            }
+        }
     }
     glstate->bound_changed = 0;
 }

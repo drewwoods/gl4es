@@ -492,6 +492,7 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
   int wanthighp = !fpeShader;
   if(wanthighp && !hardext.highp) wanthighp = 0;
   int versionHeader = 0;
+  int use_es3 = (fpeShader && strstr(pBuffer, "#version 300 es") != NULL) ? 1 : 0;
   #if 0
   // support for higher glsl require much more work
   // around some keyword
@@ -507,7 +508,35 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
   }
   #endif
   //sprintf(GLESFullHeader, GLESHeader, (wanthighp && hardext.highp==1 && !isVertex)?GLESUseFragHighp:"", (wanthighp)?"highp":"mediump", (wanthighp)?"highp":"mediump");
-  sprintf(GLESFullHeader, GLESHeader[versionHeader], "", (wanthighp)?"highp":"mediump", (wanthighp)?"highp":"mediump");
+  if (use_es3) {
+    const char *prec = (wanthighp) ? "highp" : "mediump";
+    if (isVertex) {
+      snprintf(GLESFullHeader, sizeof(GLESFullHeader),
+        "#version 300 es\n"
+        "#define attribute in\n"
+        "#define varying out\n"
+        "precision %s float;\n"
+        "precision %s int;\n",
+        prec, prec);
+    } else {
+      snprintf(GLESFullHeader, sizeof(GLESFullHeader),
+        "#version 300 es\n"
+        "#define varying in\n"
+        "precision %s float;\n"
+        "precision %s int;\n"
+        "precision highp sampler3D;\n"
+        "out vec4 _gl4es_FragColor;\n"
+        "#define gl_FragColor _gl4es_FragColor\n"
+        "#define texture2D texture\n"
+        "#define texture2DProj textureProj\n"
+        "#define textureCube texture\n"
+        "#define texture3D texture\n"
+        "#define texture3DProj textureProj\n",
+        prec, prec);
+    }
+  } else {
+    sprintf(GLESFullHeader, GLESHeader[versionHeader], "", (wanthighp)?"highp":"mediump", (wanthighp)?"highp":"mediump");
+  }
 
   int tmpsize = strlen(pBuffer)*2+strlen(GLESFullHeader)+100;
   char* Tmp = (char*)calloc(1, tmpsize);
@@ -524,27 +553,48 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
     memmove(Tmp, newptr, strlen(newptr)+1);
     Tmp = gl4es_inplace_insert(Tmp, GLESFullHeader, Tmp, &tmpsize);
   }
-  int headline = 3;
+  int headline = use_es3 ? gl4es_countline(GLESFullHeader) : 3;
+  int ext_line = 1;
   // move all "#extension in header zone"
-  while (strstr(Tmp, "#extension") && strstr(Tmp, "#extension")>gl4es_getline(Tmp, headline-2)) {
-    char* ext = strstr(Tmp, "#extension");
-    size_t l = (uintptr_t)strstr(ext, "\n")-(uintptr_t)ext + sizeof("\n");
+  if (use_es3) {
+    char *ext;
+    while ((ext = strstr(gl4es_getline(Tmp, ext_line), "#extension")) != NULL) {
+      char *nl = strstr(ext, "\n");
+      if (!nl) break;
+      size_t l = (uintptr_t)nl - (uintptr_t)ext + sizeof("\n");
 #ifndef _MSC_VER
-    char e[l];
+      char e[l];
 #else
-    char* e = _alloca(l);
+      char* e = _alloca(l);
 #endif
-    memset(e, 0, l);
-    strncpy(e, ext, l-1);
-    Tmp = gl4es_inplace_replace_simple(Tmp, &tmpsize, e, "");
-    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, headline-2), e, Tmp, &tmpsize);
-    ++headline;
+      memset(e, 0, l);
+      strncpy(e, ext, l-1);
+      Tmp = gl4es_inplace_replace_simple(Tmp, &tmpsize, e, "");
+      Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, ext_line), e, Tmp, &tmpsize);
+      ++ext_line;
+      ++headline;
+    }
+  } else {
+    while (strstr(Tmp, "#extension") && strstr(Tmp, "#extension")>gl4es_getline(Tmp, headline-2)) {
+      char* ext = strstr(Tmp, "#extension");
+      size_t l = (uintptr_t)strstr(ext, "\n")-(uintptr_t)ext + sizeof("\n");
+#ifndef _MSC_VER
+      char e[l];
+#else
+      char* e = _alloca(l);
+#endif
+      memset(e, 0, l);
+      strncpy(e, ext, l-1);
+      Tmp = gl4es_inplace_replace_simple(Tmp, &tmpsize, e, "");
+      Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, headline-2), e, Tmp, &tmpsize);
+      ++headline;
+    }
   }
   // check if gl_FragDepth is used
   int fragdepth = (strstr(pBuffer, "gl_FragDepth"))?1:0;
   const char* GLESUseFragDepth = "#extension GL_EXT_frag_depth : enable\n";
   const char* GLESFakeFragDepth = "mediump float fakeFragDepth = 0.0;\n";
-  if (fragdepth) {
+  if (fragdepth && !use_es3) {
     /* If #extension is used, it should be placed before the second line of the header. */
     if(hardext.fragdepth)
       Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 1), GLESUseFragDepth, Tmp, &tmpsize);
@@ -553,11 +603,15 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
     headline++;
   }
 
-  const char* GLESUseShaderNonConstantGlobalInitialzers = "#extension GL_EXT_shader_non_constant_global_initializers : enable\n";
-  Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 1), GLESUseShaderNonConstantGlobalInitialzers, Tmp, &tmpsize);
-  ++headline;
-
-  Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, headline-1), "#define GL4ES\n", Tmp, &tmpsize);
+  if (!use_es3) {
+    const char* GLESUseShaderNonConstantGlobalInitialzers = "#extension GL_EXT_shader_non_constant_global_initializers : enable\n";
+    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 1), GLESUseShaderNonConstantGlobalInitialzers, Tmp, &tmpsize);
+    ++headline;
+    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, headline-1), "#define GL4ES\n", Tmp, &tmpsize);
+  } else {
+    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, headline), "#define GL4ES\n", Tmp, &tmpsize);
+    ++headline;
+  }
 
   int derivatives = (strstr(pBuffer, "dFdx(") || strstr(pBuffer, "dFdy(") || strstr(pBuffer, "fwidth("))?1:0;
   const char* GLESUseDerivative = "#extension GL_OES_standard_derivatives : enable\n";
@@ -1029,7 +1083,7 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
     Tmp = gl4es_inplace_replace(Tmp, &tmpsize, "gl_BackMaterial", "_gl4es_BackMaterial");
   if(strstr(Tmp, "gl_MaxLights"))
   {
-    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 2), gl4es_MaxLightsSource, Tmp, &tmpsize);
+    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, use_es3 ? ext_line : 2), gl4es_MaxLightsSource, Tmp, &tmpsize);
     headline+=gl4es_countline(gl4es_MaxLightsSource);
     Tmp = gl4es_inplace_replace(Tmp, &tmpsize, "gl_MaxLights", "_gl4es_MaxLights");
   }
@@ -1050,7 +1104,7 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
     Tmp = gl4es_inplace_replace(Tmp, &tmpsize, "gl_ClipPlane", "_gl4es_ClipPlane");
   }
   if(strstr(Tmp, "gl_MaxClipPlanes")) {
-    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 2), gl4es_MaxClipPlanesSource, Tmp, &tmpsize);
+    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, use_es3 ? ext_line : 2), gl4es_MaxClipPlanesSource, Tmp, &tmpsize);
     headline+=gl4es_countline(gl4es_MaxClipPlanesSource);
     Tmp = gl4es_inplace_replace(Tmp, &tmpsize, "gl_MaxClipPlanes", "_gl4es_MaxClipPlanes");
   }
@@ -1118,12 +1172,12 @@ char* ConvertShader(const char* pEntry, int isVertex, shaderconv_need_t *need)
   }
 
   if(strstr(Tmp, "gl_MaxTextureUnits")) {
-    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 2), gl4es_MaxTextureUnitsSource, Tmp, &tmpsize);
+    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, use_es3 ? ext_line : 2), gl4es_MaxTextureUnitsSource, Tmp, &tmpsize);
     headline+=gl4es_countline(gl4es_MaxTextureUnitsSource);
     Tmp = gl4es_inplace_replace(Tmp, &tmpsize, "gl_MaxTextureUnits", "_gl4es_MaxTextureUnits");
   }
   if(strstr(Tmp, "gl_MaxTextureCoords")) {
-    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, 2), gl4es_MaxTextureCoordsSource, Tmp, &tmpsize);
+    Tmp = gl4es_inplace_insert(gl4es_getline(Tmp, use_es3 ? ext_line : 2), gl4es_MaxTextureCoordsSource, Tmp, &tmpsize);
     headline+=gl4es_countline(gl4es_MaxTextureCoordsSource);
     Tmp = gl4es_inplace_replace(Tmp, &tmpsize, "gl_MaxTextureCoords", "_gl4es_MaxTextureCoords");
   }

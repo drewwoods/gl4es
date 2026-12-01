@@ -81,6 +81,7 @@ void* NewGLState(void* shared_glstate, int es2only) {
         glstate->shared_cnt = copy_state->shared_cnt;
         glstate->headlists = copy_state->headlists;
         glstate->actual_tex2d = copy_state->actual_tex2d;
+        glstate->actual_tex3d = copy_state->actual_tex3d;
         glstate->texture.list = copy_state->texture.list;
         glstate->glsl = copy_state->glsl;
         //glstate->gleshard = copy_state->gleshard; // Not shared (at least not the VA)
@@ -154,10 +155,11 @@ void* NewGLState(void* shared_glstate, int es2only) {
 		k = kh_put(gllisthead, list, 1, &ret);
 		kh_del(gllisthead, list, k);
     }
-    // actual_tex2d
+    // actual_tex2d / actual_tex3d
     if(!shared_glstate)
     {
         glstate->actual_tex2d = (GLuint*)calloc(MAX_TEX, sizeof(GLuint));
+        glstate->actual_tex3d = (GLuint*)calloc(MAX_TEX, sizeof(GLuint));
     }
     // glsl
     glstate->gleshard = (gleshard_t*)calloc(1, sizeof(gleshard_t)); // Not shared!
@@ -487,8 +489,10 @@ void DeleteGLState(void* oldstate) {
     if(glstate == state)
         glstate = (oldstate==DEFAULT_STATE)?NULL:&default_glstate;
 
-    if(!state->shared_cnt)
+    if(!state->shared_cnt) {
         free(state->actual_tex2d);
+        free(state->actual_tex3d);
+    }
     
     #define free_hashmap(T, N, K, F)        \
     if(state->N)                            \

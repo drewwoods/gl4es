@@ -34,6 +34,31 @@ const char texcoordname[] = {'s', 't', 'r', 'q'};
 const char texcoordNAME[] = {'S', 'T', 'R', 'Q'};
 const char texcoordxy[] = {'x', 'y', 'z', 'w'};
 
+static inline const char* fpe_texvecsize(int t) {
+    return (t == FPE_TEX_3D && hardext.tex3d) ? "vec4" : texvecsize[t - 1];
+}
+static inline const char* fpe_texxyzsize(int t) {
+    return (t == FPE_TEX_3D && hardext.tex3d) ? "stpq" : texxyzsize[t - 1];
+}
+static inline const char* fpe_texname(int t) {
+    return (t == FPE_TEX_3D && hardext.tex3d) ? "texture3DProj" : texname[t - 1];
+}
+static inline const char* fpe_texnoproj(int t) {
+    return (t == FPE_TEX_3D && hardext.tex3d) ? "texture3D" : texnoproj[t - 1];
+}
+static inline const char* fpe_texsampler(int t) {
+    return (t == FPE_TEX_3D && hardext.tex3d) ? "sampler3D" : texsampler[t - 1];
+}
+static int fpe_has_tex3d(fpe_state_t *state) {
+    if (!hardext.tex3d || !state)
+        return 0;
+    for (int i = 0; i < hardext.maxtex; i++) {
+        if (state->texture[i].textype == FPE_TEX_3D)
+            return 1;
+    }
+    return 0;
+}
+
 const char* gl4es_alphaRefSource = "uniform float _gl4es_AlphaRef;\n";
 
 const char* fpe_texenvSrc(int src, int tmu, int twosided) {
@@ -199,6 +224,10 @@ const char* const* fpe_VertexShader(shaderconv_need_t* need, fpe_state_t *state)
     }
 
     strcpy(shad, fpeshader_signature);
+    if (!is_default && hardext.tex3d == 2 && fpe_has_tex3d(state)) {
+        ShadAppend("#version 300 es\n");
+        headers++;
+    }
 
     comments = globals4es.comments;
     DBG(comments=1-comments;)   // When DEBUG is activated, the effect of LIBGL_COMMENTS is reversed
@@ -355,7 +384,7 @@ const char* const* fpe_VertexShader(shaderconv_need_t* need, fpe_state_t *state)
         if(need)
             t = (need->need_texs&(1<<i))?1:0;
         if(t) {
-            sprintf(buff, "varying highp %s _gl4es_TexCoord_%d;\n", texvecsize[t-1], i);
+            sprintf(buff, "varying highp %s _gl4es_TexCoord_%d;\n", fpe_texvecsize(t), i);
             ShadAppend(buff);
             headers++;
             if(state->texture[i].texmat) {
@@ -635,7 +664,7 @@ const char* const* fpe_VertexShader(shaderconv_need_t* need, fpe_state_t *state)
                 }
                 sprintf(texcoord, "tmp_tcoor");
                 ShadAppend("tmp_tcoor=vec4(0., 0., 0., 1.);\n");
-                if(mat) {
+                if(mat || tg[3]) {
                     ntc = 4;
                 }
                 for (int j=0; j<ntc; j++) {
@@ -699,9 +728,9 @@ const char* const* fpe_VertexShader(shaderconv_need_t* need, fpe_state_t *state)
                 ShadAppend(buff);
             }
             if(t==FPE_TEX_STRM) {
-                sprintf(buff, "_gl4es_TexCoord_%d = %s.%s / %s.q;\n", i, text_tmp, texxyzsize[t-1], text_tmp);
+                sprintf(buff, "_gl4es_TexCoord_%d = %s.%s / %s.q;\n", i, text_tmp, fpe_texxyzsize(t), text_tmp);
             } else {
-                sprintf(buff, "_gl4es_TexCoord_%d = %s.%s;\n", i, text_tmp, texxyzsize[t-1]);
+                sprintf(buff, "_gl4es_TexCoord_%d = %s.%s;\n", i, text_tmp, fpe_texxyzsize(t));
             }
             ShadAppend(buff);
             if(adjust) {
@@ -849,23 +878,39 @@ const char* const* fpe_FragmentShader(shaderconv_need_t* need, fpe_state_t *stat
 
 
     strcpy(shad, fpeshader_signature);
+    headers++;
 
-    // check texture streaming and texturing
+    // check texture streaming, 3D textures, and texturing
     {
         int need_stream = 0;
+        int need_tex3d = 0;
         for (int i=0; i<hardext.maxtex; i++) {
             const int t = state->texture[i].textype;
             if(t==FPE_TEX_STRM)
                 need_stream = 1;
+            if(t==FPE_TEX_3D && hardext.tex3d)
+                need_tex3d = 1;
             if(t)
                 ++texturing;
         }
-        if(need_stream)
+        if(!need && need_tex3d && hardext.tex3d == 2) {
+            ShadAppend("#version 300 es\n");
+            headers++;
+        }
+        if(need_stream) {
             ShadAppend("#extension GL_IMG_texture_stream2 : enable\n");
+            headers++;
+        }
+        if(need_tex3d && hardext.tex3d == 1) {
+            ShadAppend("#extension GL_OES_texture_3D : enable\n");
+            headers++;
+        }
     }
 
-    if(shaderblend)
+    if(shaderblend) {
         ShadAppend("#extension GL_ARM_shader_framebuffer_fetch : enable\n");
+        headers++;
+    }
     
     if(comments) {
         sprintf(buff, "// ** Fragment Shader **\n// lighting=%d, alpha=%d, secondary=%d, planes=%s, texturing=%d point=%d\n", lighting, alpha_test, secondary, fpe_binary(planes, 6), texturing, point);
@@ -919,11 +964,11 @@ const char* const* fpe_FragmentShader(shaderconv_need_t* need, fpe_state_t *stat
             if(t && !need->need_texs&(1<<i))
                 t = 0;
         if(t) {
-            sprintf(buff, "varying highp %s _gl4es_TexCoord_%d;\n", texvecsize[t-1], i);
+            sprintf(buff, "varying highp %s _gl4es_TexCoord_%d;\n", fpe_texvecsize(t), i);
             ShadAppend(buff);
-            sprintf(buff, "uniform %s _gl4es_TexSampler_%d;\n", texsampler[t-1], i);
+            sprintf(buff, "uniform %s _gl4es_TexSampler_%d;\n", fpe_texsampler(t), i);
             ShadAppend(buff);
-            headers++;
+            headers += 2;
 
             int texenv = state->texenv[i].texenv;
             if (texenv>=FPE_COMBINE) {
@@ -991,12 +1036,17 @@ const char* const* fpe_FragmentShader(shaderconv_need_t* need, fpe_state_t *stat
             int t = state->texture[i].textype;
             if(t) {
                 if(point && pointsprite && pointsprite_coord) {
-                    if(pointsprite_upper)
-                        sprintf(buff, "vec4 texColor%d = %s(_gl4es_TexSampler_%d, vec2(gl_PointCoord.x, 1.-gl_PointCoord.y));\n", i, texnoproj[t-1], i);
+                    if(t == FPE_TEX_3D && hardext.tex3d) {
+                        if(pointsprite_upper)
+                            sprintf(buff, "vec4 texColor%d = %s(_gl4es_TexSampler_%d, vec3(gl_PointCoord.x, 1.-gl_PointCoord.y, _gl4es_TexCoord_%d.p));\n", i, fpe_texnoproj(t), i, i);
+                        else
+                            sprintf(buff, "vec4 texColor%d = %s(_gl4es_TexSampler_%d, vec3(gl_PointCoord, _gl4es_TexCoord_%d.p));\n", i, fpe_texnoproj(t), i, i);
+                    } else if(pointsprite_upper)
+                        sprintf(buff, "vec4 texColor%d = %s(_gl4es_TexSampler_%d, vec2(gl_PointCoord.x, 1.-gl_PointCoord.y));\n", i, fpe_texnoproj(t), i);
                     else
-                        sprintf(buff, "vec4 texColor%d = %s(_gl4es_TexSampler_%d, gl_PointCoord);\n", i, texnoproj[t-1], i);
+                        sprintf(buff, "vec4 texColor%d = %s(_gl4es_TexSampler_%d, gl_PointCoord);\n", i, fpe_texnoproj(t), i);
                 } else
-                    sprintf(buff, "vec4 texColor%d = %s(_gl4es_TexSampler_%d, _gl4es_TexCoord_%d);\n", i, texname[t-1], i, i);
+                    sprintf(buff, "vec4 texColor%d = %s(_gl4es_TexSampler_%d, _gl4es_TexCoord_%d);\n", i, fpe_texname(t), i, i);
                 ShadAppend(buff);
             }
         }

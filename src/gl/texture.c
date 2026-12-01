@@ -202,10 +202,10 @@ void internal2format_type(GLenum internalformat, GLenum *format, GLenum *type)
     }
 }
 
-static void *swizzle_texture(GLsizei width, GLsizei height,
-                             GLenum *format, GLenum *type,
-                             GLenum intermediaryformat, GLenum internalformat,
-                             const GLvoid *data, gltexture_t *bound) {
+void *swizzle_texture(GLsizei width, GLsizei height,
+                      GLenum *format, GLenum *type,
+                      GLenum intermediaryformat, GLenum internalformat,
+                      const GLvoid *data, gltexture_t *bound) {
     int convert = 0;
     GLenum dest_format = GL_RGBA;
     GLenum dest_type = GL_UNSIGNED_BYTE;

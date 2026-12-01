@@ -56,6 +56,7 @@ struct glstate_s {
     glclientstack_t     *clientStack;
     raster_state_t      raster;
     GLuint              *actual_tex2d; // store the texture actually bounded TEX2D unit, because it's shared... (TODO: all binding and not only TEX2D)
+    GLuint              *actual_tex3d; // store the texture actually bound to GL_TEXTURE_3D per TMU when hardext.tex3d is active
     int                 bound_changed; // 0 if not changed or max TMU if changed...
     int                 fpe_bound_changed; // same but for fpe
 #ifdef TEXSTREAM
@@ -95,6 +96,7 @@ struct glstate_s {
     GLint               instanceID;
     GLint               proxy_width;
     GLint               proxy_height;
+    GLint               proxy_depth;
     GLint               proxy_intformat;
     // scratch array
     int                 scratch_alloc;

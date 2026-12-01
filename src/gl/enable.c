@@ -243,6 +243,7 @@ static void proxy_glEnable(GLenum cap, bool enable, void (APIENTRY_GLES *next)(G
             break;
         case GL_TEXTURE_3D:
             FLUSH_BEGINEND; 
+            gl4es_probe_tex3d();
             if(enable)
                 glstate->enable.texture[glstate->texture.active] |= (1<<ENABLED_TEX3D);
             else

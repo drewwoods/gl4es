@@ -33,6 +33,8 @@ typedef struct _hardext {
     int depthtex;       // GL_OES_depth_texture
     int stenciltex;     // GL_OES_texture_stencil8
     int cubemap;        // GL_OES_texture_cube_map
+    int tex3d;          // 0=none, 1=GL_OES_texture_3D, 2=GLES3/WebGL2 core 3D textures
+    int max3dsize;      // GL_MAX_3D_TEXTURE_SIZE (0 if unsupported)
     int drawtex;        // GL_OES_draw_texture
     int rgtex;          // GL_EXT_texture_rg
     int floattex;       // GL_OES_texture_float
@@ -83,5 +85,8 @@ EXPORT void GetHardwareExtensions(int test);
  * GetHardwareExtensions(notest) on Emscripten runs before glutCreateWindow,
  * so those defaults stay at 1 / 16 until this runs. Idempotent. */
 void gl4es_probe_line_width_and_depth(void);
+/* Probe GL_TEXTURE_3D hardware support (GLES 3.0 / WebGL 2 core or
+ * GL_OES_texture_3D) once a GL context exists. Idempotent. */
+void gl4es_probe_tex3d(void);
 
 #endif

@@ -64,7 +64,7 @@ void init_sampler(glsampler_t* sampler)
     // set default value for sampler
     sampler->min_filter = GL_NEAREST_MIPMAP_LINEAR;
     sampler->mag_filter = GL_LINEAR;
-    sampler->wrap_s = sampler->wrap_t = (globals4es.defaultwrap?0:GL_REPEAT);
+    sampler->wrap_s = sampler->wrap_t = sampler->wrap_r = (globals4es.defaultwrap?0:GL_REPEAT);
     sampler->min_lod = -1000.f;
     sampler->max_lod = 1000.f;
 }

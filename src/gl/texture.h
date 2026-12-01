@@ -1,6 +1,7 @@
 #ifndef _GL4ES_TEXTURE_H_
 #define _GL4ES_TEXTURE_H_
 
+#include "../glx/hardext.h"
 #include "buffers.h"
 #include "const.h"
 #include "gles.h"
@@ -121,8 +122,10 @@ typedef struct {
     GLenum target;
     GLsizei width;
     GLsizei height;
+    GLsizei depth;
     GLsizei nwidth;
     GLsizei nheight;
+    GLsizei ndepth;
     GLboolean mipmap_auto;
     GLboolean mipmap_need;
     GLboolean mipmap_done;
@@ -163,14 +166,20 @@ KHASH_MAP_DECLARE_INT(tex, gltexture_t *);
 static inline GLenum map_tex_target(GLenum target) {
     switch (target) {
         case GL_TEXTURE_1D:
-        case GL_TEXTURE_3D:
         case GL_TEXTURE_RECTANGLE_ARB:
             target = GL_TEXTURE_2D;
             break;
+        case GL_TEXTURE_3D:
+            if (!hardext.tex3d)
+                target = GL_TEXTURE_2D;
+            break;
         case GL_PROXY_TEXTURE_1D:
-        case GL_PROXY_TEXTURE_3D:
         case GL_PROXY_TEXTURE_RECTANGLE_ARB:
             target = GL_PROXY_TEXTURE_2D;
+            break;
+        case GL_PROXY_TEXTURE_3D:
+            if (!hardext.tex3d)
+                target = GL_PROXY_TEXTURE_2D;
             break;
     }
     return target;
@@ -183,6 +192,7 @@ static inline GLuint what_target(GLenum target) {
         case GL_TEXTURE_1D:
             return ENABLED_TEX1D;
         case GL_TEXTURE_3D:
+        case GL_PROXY_TEXTURE_3D:
             return ENABLED_TEX3D;
         case GL_TEXTURE_CUBE_MAP:
         case GL_TEXTURE_CUBE_MAP_POSITIVE_X:
@@ -245,6 +255,12 @@ int minmag_npot(GLenum mag);
 GLenum minmag_forcenpot(GLenum filt);
 GLenum minmag_float(GLenum filt);
 GLboolean isDXTc(GLenum format);
+void internal2format_type(GLenum internalformat, GLenum *format, GLenum *type);
+GLenum swizzle_internalformat(GLenum *internalformat, GLenum format, GLenum type);
+void *swizzle_texture(GLsizei width, GLsizei height,
+                      GLenum *format, GLenum *type,
+                      GLenum intermediaryformat, GLenum internalformat,
+                      const GLvoid *data, gltexture_t *bound);
 
 void realize_bound(int TMU, GLenum target);
 void realize_1texture(GLenum target, int TMU, gltexture_t* tex, glsampler_t* sampler);

@@ -176,6 +176,10 @@ void BuildExtensionsList() {
             strcat(extensions, "GL_ARB_texture_cube_map ");
             strcat(extensions, "GL_EXT_texture_cube_map ");
         }
+        gl4es_probe_tex3d();
+        if(hardext.tex3d) {
+            strcat(extensions, "GL_EXT_texture3D ");
+        }
         if(hardext.rgtex) {
             strcat(extensions, "GL_EXT_texture_rg ");
             strcat(extensions, "GL_ARB_texture_rg ");
@@ -389,6 +393,9 @@ int gl4es_commonGet(GLenum pname, GLfloat *params) {
         case GL_UNPACK_IMAGE_HEIGHT:
             *params = glstate->texture.unpack_image_height;
             break;
+        case GL_UNPACK_SKIP_IMAGES:
+            *params = glstate->texture.unpack_skip_images;
+            break;
         case GL_PACK_ROW_LENGTH:	
 			*params = glstate->texture.pack_row_length;
 			break;
@@ -403,6 +410,9 @@ int gl4es_commonGet(GLenum pname, GLfloat *params) {
 			break;
         case GL_PACK_IMAGE_HEIGHT:
             *params = glstate->texture.pack_image_height;
+            break;
+        case GL_PACK_SKIP_IMAGES:
+            *params = glstate->texture.pack_skip_images;
             break;
         case GL_UNPACK_SWAP_BYTES:
         case GL_PACK_SWAP_BYTES:
@@ -662,6 +672,13 @@ int gl4es_commonGet(GLenum pname, GLfloat *params) {
                     *params*=2;
                     break;
             }
+            break;
+        case GL_MAX_3D_TEXTURE_SIZE:
+            gl4es_probe_tex3d();
+            if (hardext.tex3d)
+                *params = hardext.max3dsize;
+            else
+                return 0;
             break;
         case GL_SHADE_MODEL:
             *params=glstate->shademodel;

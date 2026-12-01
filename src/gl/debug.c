@@ -263,6 +263,7 @@ const char* PrintEnum(GLenum what) {
         p(GL_FLOAT_MAT3);
         p(GL_FLOAT_MAT4);
         p(GL_SAMPLER_2D);
+        p(GL_SAMPLER_3D);
         p(GL_SAMPLER_CUBE);
         // Shaders
         p(GL_FRAGMENT_SHADER);

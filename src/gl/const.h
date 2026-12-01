@@ -14,6 +14,7 @@
 #define GL_TEXTURE_1D               0x0DE0
 #define GL_TEXTURE_2D               0x0DE1
 #define GL_TEXTURE_3D               0x806F
+#define GL_MAX_3D_TEXTURE_SIZE      0x8073
 #define GL_TEXTURE_WRAP_S           0x2802
 #define GL_TEXTURE_WRAP_T           0x2803
 #define GL_TEXTURE_WRAP_R           0x8072
@@ -169,6 +170,7 @@
 #define GL_UNSIGNED_INT_10_10_10_2     0x8036
 #define GL_UNSIGNED_INT_2_10_10_10_REV 0x8368
 #define GL_R8                          0x8229
+#define GL_RG8                         0x822B
 #define GL_RGB8                        0x8051
 #define GL_RGB5                        0x8050
 #define GL_RGB4                        0x804F
@@ -202,6 +204,9 @@
 #define GL_INTENSITY16F                0x881D
 #define GL_INTENSITY32F                0x8817
 #define GL_R16F                        0x822D
+#define GL_R32F                        0x822E
+#define GL_RG16F                       0x822F
+#define GL_RG32F                       0x8230
 #define GL_RGB10_A2                    0x8059
 #define GL_RGBA16F                     0x881A
 #define GL_RGB16F                      0x881B
@@ -358,7 +363,9 @@
 #define GL_UNPACK_SKIP_PIXELS    0x0CF4
 #define GL_UNPACK_SKIP_ROWS      0x0CF3
 #define GL_UNPACK_SWAP_BYTES     0x0CF0
+#define GL_UNPACK_SKIP_IMAGES    0x806D
 #define GL_UNPACK_IMAGE_HEIGHT   0x806E
+#define GL_PACK_SKIP_IMAGES      0x806B
 #define GL_PACK_IMAGE_HEIGHT     0x806C
 #define GL_ZOOM_X                0x0D16
 #define GL_ZOOM_Y                0x0D17
@@ -768,6 +775,7 @@
 #define GL_FLOAT_MAT3                     0x8B5B
 #define GL_FLOAT_MAT4                     0x8B5C
 #define GL_SAMPLER_2D                     0x8B5E
+#define GL_SAMPLER_3D                     0x8B5F
 #define GL_SAMPLER_CUBE                   0x8B60
 
 // Getter
