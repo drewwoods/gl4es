@@ -664,9 +664,9 @@ const char* const* fpe_VertexShader(shaderconv_need_t* need, fpe_state_t *state)
                 }
                 sprintf(texcoord, "tmp_tcoor");
                 ShadAppend("tmp_tcoor=vec4(0., 0., 0., 1.);\n");
-                if(mat || tg[3]) {
-                    ntc = 4;
-                }
+                // Each coordinate is generated or comes from glTexCoord, and a projective lookup
+                // divides by q, so write all 4. (tg[] holds modes here, where eye linear is 0)
+                ntc = 4;
                 for (int j=0; j<ntc; j++) {
                     if(tg[j]==FPE_TG_NORMALMAP) {
                         need_normal=1;
