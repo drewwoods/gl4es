@@ -198,6 +198,7 @@ void APIENTRY_GL4ES gl4es_glBindTexture(GLenum target, GLuint texture) {
         LOAD_GLES(glBindTexture);
         switch(target) {
             // cube map are immediately bound, other are defered and will be applied with realize_bound or realize_textures
+            // (but the sampler parameters of all of them are applied by realize_textures)
             case GL_TEXTURE_CUBE_MAP:
             case GL_TEXTURE_CUBE_MAP_POSITIVE_X:
             case GL_TEXTURE_CUBE_MAP_NEGATIVE_X:
@@ -206,6 +207,8 @@ void APIENTRY_GL4ES gl4es_glBindTexture(GLenum target, GLuint texture) {
             case GL_TEXTURE_CUBE_MAP_POSITIVE_Z:
             case GL_TEXTURE_CUBE_MAP_NEGATIVE_Z:
                 gles_glBindTexture(target, tex?tex->glname:0);
+                if (glstate->bound_changed < glstate->texture.active+1)
+                    glstate->bound_changed = glstate->texture.active+1;
                 break;
             case GL_TEXTURE_1D:
             case GL_TEXTURE_2D:
@@ -856,8 +859,8 @@ void realize_textures(int drawing) {
     DBG(printf("realize_textures(%d), glstate->bound_changed=%d, glstate->enable.texture[0]=%X glsate->actual_tex2d[0]=%u\n", drawing, glstate->bound_changed, glstate->enable.texture[0], glstate->actual_tex2d[0]);)
 #endif
     for (int i=0; i<glstate->bound_changed; i++) {
-        // get highest priority texture unit
-        int tmp = glstate->enable.texture[glstate->texture.active];
+        // get highest priority texture target of this unit
+        int tmp = glstate->enable.texture[i];
         int tgt = ENABLED_TEX2D; // default to TEX2D
         if(IS_TEX3D(tmp))
             tgt = ENABLED_TEX3D;
@@ -930,7 +933,7 @@ void realize_textures(int drawing) {
             else
                 tex->mipmap_need = (is_mipmap_needed(&tex->sampler) && (hardext.esversion!=1) && !tex->npot)?1:0;
             if(tex->mipmap_need && !tex->mipmap_done) {
-                if(!tex->mipmap_auto) {
+                if(!tex->mipmap_auto && tgt!=ENABLED_CUBE_MAP) {    // this only handles 2D
                     // should check if glGenerateMipmap exist, and fall back to no mipmap if not
                     LOAD_GLES2_OR_OES(glGenerateMipmap);
                     gles_glGenerateMipmap(GL_TEXTURE_2D);
