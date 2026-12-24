@@ -961,7 +961,7 @@ void realize_textures(int drawing) {
             else
                 tex->mipmap_need = (is_mipmap_needed(&tex->sampler) && (hardext.esversion!=1) && !tex->npot)?1:0;
             if(tex->mipmap_need && !tex->mipmap_done) {
-                if(!tex->mipmap_auto) {
+                if(!tex->mipmap_auto && tgt!=ENABLED_CUBE_MAP) {    // cube maps keep the levels they have
                     if(glstate->gleshard->active!=i) {
                         glstate->gleshard->active = i;
                         gles_glActiveTexture(GL_TEXTURE0+i);

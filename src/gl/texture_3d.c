@@ -380,7 +380,8 @@ void APIENTRY_GL4ES gl4es_glTexImage3D(GLenum target, GLint level, GLint interna
             gles_glGenerateMipmap(GL_TEXTURE_3D);
             bound->mipmap_done = 1;
         }
-    } else if (bound->mipmap_need && !bound->mipmap_done) {
+    } else if (!bound->mipmap_done) {
+        // the program has loaded every level, so realize_textures must not generate them
         if (level == maxlevel3d(bound->width, bound->height, bound->depth))
             bound->mipmap_done = 1;
     }
