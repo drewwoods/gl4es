@@ -240,6 +240,8 @@ void* NewGLState(void* shared_glstate, int es2only) {
         tex->max_level = -1;
         tex->alpha = true;
         init_sampler(&tex->sampler);
+        tex->actual.min_lod = tex->sampler.min_lod;    // the driver starts with the same
+        tex->actual.max_lod = tex->sampler.max_lod;
         tex->fpe_format = FPE_TEX_RGBA;
         tex->format = GL_RGBA;
         tex->type = GL_UNSIGNED_BYTE;

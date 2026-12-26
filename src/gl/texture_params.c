@@ -164,6 +164,8 @@ gltexture_t* gl4es_getTexture(GLenum target, GLuint texture) {
         tex->max_level = -1;
         tex->streamingID = -1;
         init_sampler(&tex->sampler);
+        tex->actual.min_lod = tex->sampler.min_lod;    // the driver starts with the same
+        tex->actual.max_lod = tex->sampler.max_lod;
         tex->alpha = true;
         tex->fpe_format = FPE_TEX_RGBA;
         tex->format = GL_RGBA;
@@ -455,6 +457,8 @@ void APIENTRY_GL4ES gl4es_glGenTextures(GLsizei n, GLuint * textures) {
             tex->max_level = -1;
             tex->alpha = true;
             init_sampler(&tex->sampler);
+            tex->actual.min_lod = tex->sampler.min_lod;    // the driver starts with the same
+            tex->actual.max_lod = tex->sampler.max_lod;
             tex->fpe_format = FPE_TEX_RGBA;
             tex->format = GL_RGBA;
             tex->type = GL_UNSIGNED_BYTE;
@@ -760,6 +764,21 @@ void realize_active() {
     gles_glActiveTexture(GL_TEXTURE0 + glstate->gleshard->active);
 }
 
+// GLES 3.0 has GL_TEXTURE_MIN_LOD and MAX_LOD, 2.0 has not. Ask the driver itself: the
+// hardware test, which looks for GLSL 3.00, may be off (it is by default with Emscripten)
+static int has_lod_limits() {
+    static int major = 0;
+    if(!major) {
+        LOAD_GLES(glGetString);
+        const char* version = (const char*)gles_glGetString(GL_VERSION);
+        if(!version)
+            return 0;   // no context yet
+        if(sscanf(version, "OpenGL ES %d", &major)!=1)
+            major = 1;  // GLES 1.1 is "OpenGL ES-CM 1.1"
+    }
+    return major>=3;
+}
+
 void realize_1texture(GLenum target, int wantedTMU, gltexture_t* tex, glsampler_t* sampler)
 {
     DBG(printf("realize_1texture(%s, %d, %p[%u], %p)\n", PrintEnum(target), wantedTMU, tex, tex->glname, sampler);)
@@ -804,6 +823,25 @@ void realize_1texture(GLenum target, int wantedTMU, gltexture_t* tex, glsampler_
         }
         gles_glTexParameteri(target, GL_TEXTURE_MAG_FILTER, param);
         tex->actual.mag_filter=param;
+    }
+    if((tex->actual.min_lod!=sampler->min_lod || tex->actual.max_lod!=sampler->max_lod) && has_lod_limits()) {
+        LOAD_GLES(glTexParameterf);
+        if(wantedTMU==-1) {
+            realize_textures(0);
+            gltexture_t *bound = glstate->texture.bound[TMU][ENABLED_TEX2D];
+            oldtex = bound->glname;
+            if (oldtex!=tex->glname) gles_glBindTexture(GL_TEXTURE_2D, tex->glname);
+            wantedTMU=-2;
+        }
+        DBG(printf("Adjusting %s[%d]:Texture[%u].min_lod/max_lod = %f/%f\n", PrintEnum(target), TMU, tex->glname, sampler->min_lod, sampler->max_lod);)
+        if(glstate->gleshard->active!=TMU) {
+            glstate->gleshard->active = TMU;
+            gles_glActiveTexture(GL_TEXTURE0+TMU);
+        }
+        gles_glTexParameterf(target, GL_TEXTURE_MIN_LOD, sampler->min_lod);
+        gles_glTexParameterf(target, GL_TEXTURE_MAX_LOD, sampler->max_lod);
+        tex->actual.min_lod=sampler->min_lod;
+        tex->actual.max_lod=sampler->max_lod;
     }
     param = get_texture_wrap_s(tex, sampler);
     if(tex->actual.wrap_s!=param) {
