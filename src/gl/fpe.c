@@ -857,10 +857,50 @@ static int fpe_linestrip_by_elements(GLenum mode, GLint first, GLsizei count) {
     return 1;
 }
 
+#ifdef __EMSCRIPTEN__
+static int upload_client_data(GLenum target, GLuint *vbo, client_array_cache_t *entry,
+                              const void *data, size_t bytes) {
+    if (!*vbo) {
+        LOAD_GLES(glGenBuffers);
+        gles_glGenBuffers(1, vbo);
+        if (!*vbo) return 0;
+    }
+    if (entry) {
+        if (entry->bytes >= bytes && !memcmp(entry->copy, data, bytes)) {
+            bindBuffer(target, *vbo);
+            return 1;
+        }
+        if (entry->bytes < bytes) {
+            void *copy = realloc(entry->copy, bytes);
+            if (!copy) return 0;
+            entry->copy = copy;
+        }
+        memcpy(entry->copy, data, bytes);
+        entry->bytes = bytes;
+    }
+    LOAD_GLES(glBufferData);
+    bindBuffer(target, *vbo);
+    gles_glBufferData(target, bytes, data, GL_STREAM_DRAW);
+    return 1;
+}
+
+// Quad triangulation often reuses a prefix of the same index array.
+// With all vertex attributes in GPU buffers, retain that prefix too.
+static int stream_indices(const void *indices, GLsizei count) {
+    if (count > 131072) return 0;
+    client_array_cache_t *entry = &glstate->gleshard->indices;
+    return upload_client_data(GL_ELEMENT_ARRAY_BUFFER, &entry->name, entry,
+                              indices, count * sizeof(GLushort));
+}
+#endif
+
 void APIENTRY_GL4ES fpe_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     DBG(printf("fpe_glDrawArrays(%s, %d, %d), program=%d, instanceID=%u\n", PrintEnum(mode), first, count, glstate->glsl->program, glstate->instanceID);)
     scratch_t scratch = {0};
     realize_glenv(mode==GL_POINTS, first, count, 0, NULL, &scratch);
+#ifdef __EMSCRIPTEN__
+    if (scratch.rebased) first = 0;
+#endif
     LOAD_GLES(glDrawArrays);
     if(!fpe_linestrip_by_elements(mode, first, count))
         gles_glDrawArrays(mode, first, count);
@@ -873,6 +913,12 @@ void APIENTRY_GL4ES fpe_glDrawElements(GLenum mode, GLsizei count, GLenum type, 
     realize_glenv(mode==GL_POINTS, 0, count, type, indices, &scratch);
     LOAD_GLES(glDrawElements);
     int use_vbo = 0;
+#ifdef __EMSCRIPTEN__
+    if (scratch.rebased && stream_indices(indices, count)) {
+        use_vbo = 1;
+        indices = NULL;
+    } else
+#endif
     if(glstate->vao->elements && glstate->vao->elements->real_buffer && indices>=glstate->vao->elements->data && indices<=((void*)((char*)glstate->vao->elements->data+glstate->vao->elements->size))) {
         use_vbo = 1;
         bindBuffer(GL_ELEMENT_ARRAY_BUFFER, glstate->vao->elements->real_buffer);
@@ -892,6 +938,9 @@ void APIENTRY_GL4ES fpe_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei 
     scratch_t scratch = {0};
     GLfloat tmp[4] = {0.0f, 0.0f, 0.0f, 1.0f};
     realize_glenv(mode==GL_POINTS, first, count, 0, NULL, &scratch);
+#ifdef __EMSCRIPTEN__
+    if (scratch.rebased) first = 0;
+#endif
     program_t *glprogram = glstate->gleshard->glprogram;
     for (GLint id=0; id<primcount; ++id) {
         GoUniformiv(glprogram, glprogram->builtin_instanceID, 1, 1, &id);
@@ -946,6 +995,12 @@ void APIENTRY_GL4ES fpe_glDrawElementsInstanced(GLenum mode, GLsizei count, GLen
     int use_vbo = 0;
     void* inds;
     GLfloat tmp[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+#ifdef __EMSCRIPTEN__
+    if (scratch.rebased && stream_indices(indices, count)) {
+        use_vbo = 1;
+        inds = NULL;
+    } else
+#endif
     if(glstate->vao->elements && glstate->vao->elements->real_buffer && indices>=glstate->vao->elements->data && indices<=((void*)((char*)glstate->vao->elements->data+glstate->vao->elements->size))) {
         use_vbo = 1;
         bindBuffer(GL_ELEMENT_ARRAY_BUFFER, glstate->vao->elements->real_buffer);
@@ -1095,6 +1150,69 @@ int fpe_gettexture(int TMU) {
     #undef GO
     return target;
 }
+
+#ifdef __EMSCRIPTEN__
+// FULL_ES2 uploads the whole stride once per attribute, including the
+// skipped vertices before first. Stream interleaved fixed-function arrays
+// once per draw. Keep the client's VAO intact for the next draw.
+static uintptr_t stream_interleaved(program_t *program, GLint first, GLsizei count,
+                                    GLenum type, const void *indices) {
+    if (glstate->glsl->program || first < 0 || count <= 0 ||
+        (type && (type != GL_UNSIGNED_SHORT || !indices || glstate->vao->elements)))
+        return 0;
+
+    uintptr_t base = UINTPTR_MAX, end = 0;
+    int stride = 0, attributes = 0;
+    for (int i = 0; i < hardext.maxvattrib; ++i) {
+        const vertexattrib_t *a = &glstate->vao->vertexattrib[i];
+        if (!program->va_size[i] || !a->enabled)
+            continue;
+        if (a->buffer || a->real_buffer || a->divisor || !a->pointer ||
+            a->size < 1 || a->size > 4 || a->stride <= 0 || (a->stride & 3) ||
+            (stride && stride != a->stride) ||
+            (a->type != GL_FLOAT && a->type != GL_UNSIGNED_BYTE))
+            return 0;
+        stride = a->stride;
+        uintptr_t p = (uintptr_t)a->pointer;
+        uintptr_t last = p + a->size * gl_sizeof(a->type);
+        if (p < base) base = p;
+        if (last > end) end = last;
+        ++attributes;
+    }
+    if (attributes < 2 || (base & 3) || end - base > stride)
+        return 0;
+    if (type) {
+        GLsizei hi, lo;
+        getminmax_indices_us(indices, &hi, &lo, count);
+        if (lo) return 0;
+        count = hi + 1;
+    }
+    // Stop at the last component, without reading trailing padding.
+    uint64_t bytes = (uint64_t)(count - 1) * stride + (end - base);
+    uint64_t start = base + (uint64_t)first * stride;
+    if (bytes > INT32_MAX || start + bytes > UINTPTR_MAX)
+        return 0;
+    // A client pointer can be rewritten between draws. Compare the bytes
+    // before reusing a buffer, bounding storage even for transient arrays.
+    gleshard_t *hw = glstate->gleshard;
+    const void *data = (const void *)(uintptr_t)start;
+    GLuint *vbo = &hw->stream_vbo;
+    client_array_cache_t *entry = NULL;
+    if (bytes <= 32768) {
+        const size_t slots = sizeof(hw->interleaved)/sizeof(hw->interleaved[0]);
+        size_t slot = ((uint32_t)(base >> 2) * 2654435761u) >> 21;
+        for (int n = 0; n < 8; ++n) {
+            entry = &hw->interleaved[(slot + n) % slots];
+            if (!entry->name || entry->base == base) break;
+        }
+        vbo = &entry->name;
+    }
+    if (!upload_client_data(GL_ARRAY_BUFFER, vbo, entry, data, bytes))
+        return 0;
+    if (entry) entry->base = base;
+    return base;
+}
+#endif
 
 void realize_glenv(int ispoint, int first, int count, GLenum type, const void* indices, scratch_t* scratch) {
     // the handling of GL_BGRA size of GL_DOUBLE using 1 scratch in not ideal, and a waste when dealing with Buffers
@@ -1484,12 +1602,25 @@ void realize_glenv(int ispoint, int first, int count, GLenum type, const void* i
         GO(Cube)
         #undef GO
     }
+#ifdef __EMSCRIPTEN__
+    uintptr_t base = stream_interleaved(glprogram, first, count, type, indices);
+    scratch->rebased = base != 0;
+#endif
     // set VertexAttrib if needed
     for(int i=0; i<hardext.maxvattrib; i++) 
     if(glprogram->va_size[i])   // only check used VA...
     {
         vertexattrib_t *v = &glstate->gleshard->vertexattrib[i];
         vertexattrib_t *w = &glstate->vao->vertexattrib[i];
+#ifdef __EMSCRIPTEN__
+        vertexattrib_t stream;
+        if (base && w->enabled) {
+            stream = *w;
+            stream.real_buffer = glstate->bind_buffer.array;
+            stream.real_pointer = (const void *)((uintptr_t)w->pointer - base);
+            w = &stream;
+        }
+#endif
         int enabled = w->enabled;
         int dirty = 0;
         if(enabled && !w->buffer && !w->pointer) {

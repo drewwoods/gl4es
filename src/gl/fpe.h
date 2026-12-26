@@ -236,6 +236,9 @@ typedef struct kh_fpecachelist_s kh_fpecachelist_t;
 #define fpe_cache_t kh_fpecachelist_t
 
 typedef struct scratch_s {
+#ifdef __EMSCRIPTEN__
+    int         rebased;
+#endif
     void*       scratch[16];
     int         size;
 } scratch_t;

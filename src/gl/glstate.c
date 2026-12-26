@@ -597,6 +597,22 @@ void DeleteGLState(void* oldstate) {
             fpe_Dispose(state);
         }
     }
+#ifdef __EMSCRIPTEN__
+    if (state->gleshard) {
+        LOAD_GLES(glDeleteBuffers);
+        gleshard_t *hw = state->gleshard;
+        if (hw->indices.name)
+            gles_glDeleteBuffers(1, &hw->indices.name);
+        free(hw->indices.copy);
+        if (hw->stream_vbo)
+            gles_glDeleteBuffers(1, &hw->stream_vbo);
+        for (size_t i = 0; i < sizeof(hw->interleaved)/sizeof(hw->interleaved[0]); ++i) {
+            if (hw->interleaved[i].name)
+                gles_glDeleteBuffers(1, &hw->interleaved[i].name);
+            free(hw->interleaved[i].copy);
+        }
+    }
+#endif
     free(state->gleshard);  // Not shared!
     // get extensions
     if(state->extensions)

@@ -234,10 +234,23 @@ typedef struct glsl_s {
     oldprogram_t           *frg_prog;
 } glsl_t;
 
+#ifdef __EMSCRIPTEN__
+typedef struct {
+    GLuint          name;
+    uintptr_t       base;
+    size_t          bytes;
+    void            *copy;
+} client_array_cache_t;
+#endif
+
 typedef struct {
     GLuint          program;
     program_t       *glprogram;
     GLuint          active; // active texture (is it shared?)
+#ifdef __EMSCRIPTEN__
+    GLuint          stream_vbo;
+    client_array_cache_t interleaved[2048], indices;
+#endif
     vertexattrib_t  vertexattrib[MAX_VATTRIB];
     GLfloat         vavalue[MAX_VATTRIB][4];
 } gleshard_t;
