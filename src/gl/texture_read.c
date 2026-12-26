@@ -54,45 +54,17 @@ void APIENTRY_GL4ES gl4es_glCopyTexImage2D(GLenum target,  GLint level,  GLenum 
     glstate->vao->pack = NULL;
     glstate->vao->unpack = NULL;
     
-    readfboBegin(); // multiple readfboBegin() can be chained...
+    // let glTexImage2D create the image, so that its size and format are known
+    gl4es_glTexImage2D(target, level, internalformat, width, height, border, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    gl4es_glCopyTexSubImage2D(target, level, 0, 0, x, y, width, height);
     gltexture_t* bound = glstate->texture.bound[glstate->texture.active][itarget];
-
-    if(glstate->fbo.current_fb->read_type==0) {
-        LOAD_GLES(glGetIntegerv);
-        gles_glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT_OES, (GLint *) &glstate->fbo.current_fb->read_format);
-        gles_glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE_OES, (GLint *) &glstate->fbo.current_fb->read_type);
+    if(level==0 && bound->mipmap_done && !bound->mipmap_auto) {
+        // gl4es made the mipmaps, so it has to renew them
+        LOAD_GLES2_OR_OES(glGenerateMipmap);
+        if(gles_glGenerateMipmap)
+            gles_glGenerateMipmap(to_target(itarget));
     }
-    int copytex = ((bound->format==GL_RGBA && bound->type==GL_UNSIGNED_BYTE) 
-        || (bound->format==glstate->fbo.current_fb->read_format && bound->type==glstate->fbo.current_fb->read_type));
 
-    if (copytex) {
-        GLenum fmt;
-        switch(internalformat) {
-            case GL_ALPHA:
-            case GL_ALPHA8:
-                fmt = GL_ALPHA; break;
-            case GL_LUMINANCE:
-            case GL_LUMINANCE8:
-                fmt = GL_LUMINANCE; break;
-            case GL_LUMINANCE_ALPHA:
-            case GL_LUMINANCE8_ALPHA8:
-                fmt = GL_LUMINANCE_ALPHA; break;
-            case GL_RGB:
-            case 3:
-                fmt = GL_RGB; break;
-            default:
-                fmt = GL_RGBA;
-        }
-        LOAD_GLES(glCopyTexImage2D);
-        gles_glCopyTexImage2D(target, level, fmt, x, y, width, height, border);
-    } else {
-        void* tmp = malloc(width*height*4);
-        gl4es_glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, tmp);
-        gl4es_glTexImage2D(target, level, internalformat, width, height, border, GL_RGBA, GL_UNSIGNED_BYTE, tmp);
-        free(tmp);
-    }
-    
-    readfboEnd();
     // "Remap" if buffer mapped...
     glstate->vao->pack = pack;
     glstate->vao->unpack = unpack;
