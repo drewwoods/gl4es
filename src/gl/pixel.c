@@ -504,12 +504,13 @@ bool half_pixel(const GLvoid *src0, const GLvoid *src1,
         type_case(GL_INT8, GLubyte, read_each(max_a - , / 255.0f,))
         type_case(GL_UNSIGNED_SHORT_5_6_5, GLushort,
             for (int ii=0; ii<4; ii++) {
+                // x/31 and x/63 on a common scale: x*63 and x*31 over 31*63
                 s[ii] = (const GLushort[]) {
-                    ((v[ii] >> 11) & 0x1f)<<1,
-                    ((v[ii] >>  5) & 0x3f),
-                    ((v[ii]      ) & 0x1f)<<1,
+                    ((v[ii] >> 11) & 0x1f)*63,
+                    ((v[ii] >>  5) & 0x3f)*31,
+                    ((v[ii]      ) & 0x1f)*63,
                 };
-                read_i_each(, / 63.0f,, ii);
+                read_i_each(, / (31.0f*63.0f),, ii);
             };
         )
         type_case(GL_UNSIGNED_SHORT_5_5_5_1, GLushort,
