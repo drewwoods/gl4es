@@ -149,6 +149,16 @@ void APIENTRY_GL4ES gl4es_glCopyTexSubImage2D(GLenum target, GLint level, GLint 
         }
         copytex = ((bound->format==GL_RGBA && bound->type==GL_UNSIGNED_BYTE) 
             || (bound->format==glstate->fbo.current_fb->read_format && bound->type==glstate->fbo.current_fb->read_type));
+#ifdef __EMSCRIPTEN__
+        // WebGL reports RGBA for readPixels on an 8-bit canvas, even when
+        // copyTexSubImage2D can copy its RGB components directly. Avoid a
+        // synchronous readback, pixel conversion and upload in that case.
+        if (glstate->fbo.current_fb->id == 0 &&
+            glstate->fbo.current_fb->read_format == GL_RGBA &&
+            glstate->fbo.current_fb->read_type == GL_UNSIGNED_BYTE &&
+            bound->format == GL_RGB && bound->type == GL_UNSIGNED_BYTE)
+            copytex = 1;
+#endif
         if (copytex || !glstate->colormask[0] || !glstate->colormask[1] || !glstate->colormask[2] || !glstate->colormask[3]) {
             gles_glCopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height);
             if(((((bound->max_level == level) && (level || bound->mipmap_need)) && (globals4es.automipmap!=3) && (bound->mipmap_need!=0))) && !(bound->max_level==bound->base_level && bound->base_level==0)) {
