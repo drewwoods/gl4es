@@ -29,7 +29,9 @@
 
 #if defined(__EMSCRIPTEN__) || defined(__APPLE__)
 #define USE_MGL_NAMESPACE    1
+#ifndef GL_GLEXT_PROTOTYPES
 #define GL_GLEXT_PROTOTYPES  1
+#endif
 #define MANGLE(x)            gl4es_gl##x
 #endif
 
