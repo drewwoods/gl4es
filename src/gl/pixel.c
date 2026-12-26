@@ -437,10 +437,14 @@ bool transform_pixel(const GLvoid *src, GLvoid *dst,
 }
 
 static inline
+// half: just above 0.5 rounds averages that lie between two values up, just below rounds them down.
+// The mean of a level stays right if its pixels take turns. Always up (or down) adds up over the levels
+#define HALF(x, y) ((((x) ^ (y)) & 1) ? 0.501f : 0.499f)
+
 bool half_pixel(const GLvoid *src0, const GLvoid *src1,
                  const GLvoid *src2, const GLvoid *src3,
                  GLvoid *dst,
-                 const colorlayout_t *src_color, GLenum src_type) {
+                 const colorlayout_t *src_color, GLenum src_type, GLfloat half) {
 
     #define type_case(constant, type, ...)        \
         case constant: {                          \
@@ -544,19 +548,19 @@ bool half_pixel(const GLvoid *src0, const GLvoid *src1,
     switch (src_type) {
         type_case(GL_FLOAT, GLfloat, write_each(,,))
         type_case(GL_HALF_FLOAT_OES, halffloat_t, write_each(,,float_f2h))
-        type_case(GL_UNSIGNED_BYTE, GLubyte, write_each(, * 255.0,))
-        type_case(GL_UNSIGNED_SHORT, GLushort, write_each(, * 65535.0f,))
-        type_case(GL_INT8_REV, GLubyte, write_each(, * 255.0,))
-        type_case(GL_INT8, GLubyte, write_each(max_a - , * 255.0,))
+        type_case(GL_UNSIGNED_BYTE, GLubyte, write_each(, * 255.0f + half,))
+        type_case(GL_UNSIGNED_SHORT, GLushort, write_each(, * 65535.0f + half,))
+        type_case(GL_INT8_REV, GLubyte, write_each(, * 255.0f + half,))
+        type_case(GL_INT8, GLubyte, write_each(max_a - , * 255.0f + half,))
        // TODO: force 565 to RGB? then we can change [4] -> 3
         type_case(GL_UNSIGNED_SHORT_5_6_5, GLushort,
             GLfloat color[4];
             color[src_color->red] = pixel.r;
             color[src_color->green] = pixel.g;
             color[src_color->blue] = pixel.b;
-            *d = (((GLuint)(color[0] * 31.0f) & 0x1f) << 11) |
-                 (((GLuint)(color[1] * 63.0f) & 0x3f) << 5 ) |
-                 (((GLuint)(color[2] * 31.0f) & 0x1f)      );
+            *d = (((GLuint)(color[0] * 31.0f + half) & 0x1f) << 11) |
+                 (((GLuint)(color[1] * 63.0f + half) & 0x3f) << 5 ) |
+                 (((GLuint)(color[2] * 31.0f + half) & 0x1f)      );
         )
         type_case(GL_UNSIGNED_SHORT_5_5_5_1, GLushort,
             GLfloat color[4];
@@ -566,9 +570,9 @@ bool half_pixel(const GLvoid *src0, const GLvoid *src1,
             color[src_color->alpha] = pixel.a;
             // TODO: can I macro this or something? it follows a pretty strict form.
             *d = (((GLuint)(color[3]        ) & 0x01)      ) |
-                 (((GLuint)(color[2] * 31.0f) & 0x1f) << 1 ) |
-                 (((GLuint)(color[1] * 31.0f) & 0x1f) << 6 ) |
-                 (((GLuint)(color[0] * 31.0f) & 0x1f) << 11);
+                 (((GLuint)(color[2] * 31.0f + half) & 0x1f) << 1 ) |
+                 (((GLuint)(color[1] * 31.0f + half) & 0x1f) << 6 ) |
+                 (((GLuint)(color[0] * 31.0f + half) & 0x1f) << 11);
         )
         type_case(GL_UNSIGNED_SHORT_4_4_4_4, GLushort,
             GLfloat color[4];
@@ -576,10 +580,10 @@ bool half_pixel(const GLvoid *src0, const GLvoid *src1,
             color[src_color->green] = pixel.g;
             color[src_color->blue] = pixel.b;
             color[src_color->alpha] = pixel.a;
-            *d = (((GLushort)(color[0] * 15.0f) & 0x0f) << 12) |
-                 (((GLushort)(color[1] * 15.0f) & 0x0f) << 8 ) |
-                 (((GLushort)(color[2] * 15.0f) & 0x0f) << 4 ) |
-                 (((GLushort)(color[3] * 15.0f) & 0x0f)      );
+            *d = (((GLushort)(color[0] * 15.0f + half) & 0x0f) << 12) |
+                 (((GLushort)(color[1] * 15.0f + half) & 0x0f) << 8 ) |
+                 (((GLushort)(color[2] * 15.0f + half) & 0x0f) << 4 ) |
+                 (((GLushort)(color[3] * 15.0f + half) & 0x0f)      );
         )
         default:
             printf("LIBGL: half_pixel: Unsupported target data type: %s\n", PrintEnum(src_type));
@@ -712,19 +716,19 @@ bool quarter_pixel(const GLvoid *src[16],
     switch (src_type) {
         type_case(GL_FLOAT, GLfloat, write_each(,,))
         type_case(GL_HALF_FLOAT_OES, halffloat_t, write_each(,,float_f2h))
-        type_case(GL_UNSIGNED_BYTE, GLubyte, write_each(, * 255.0,))
-        type_case(GL_UNSIGNED_SHORT, GLushort, write_each(, * 65535.0f,))
-        type_case(GL_INT8_REV, GLubyte, write_each(, * 255.0,))
-        type_case(GL_INT8, GLubyte, write_each(max_a - , * 255.0,))
+        type_case(GL_UNSIGNED_BYTE, GLubyte, write_each(, * 255.0f + 0.5f,))
+        type_case(GL_UNSIGNED_SHORT, GLushort, write_each(, * 65535.0f + 0.5f,))
+        type_case(GL_INT8_REV, GLubyte, write_each(, * 255.0f + 0.5f,))
+        type_case(GL_INT8, GLubyte, write_each(max_a - , * 255.0f + 0.5f,))
        // TODO: force 565 to RGB? then we can change [4] -> 3
         type_case(GL_UNSIGNED_SHORT_5_6_5, GLushort,
             GLfloat color[4];
             color[src_color->red] = pixel.r;
             color[src_color->green] = pixel.g;
             color[src_color->blue] = pixel.b;
-            *d = (((GLuint)(color[0] * 31.0f) & 0x1f) << 11) |
-                 (((GLuint)(color[1] * 63.0f) & 0x3f) << 5 ) |
-                 (((GLuint)(color[2] * 31.0f) & 0x1f)      );
+            *d = (((GLuint)(color[0] * 31.0f + 0.5f) & 0x1f) << 11) |
+                 (((GLuint)(color[1] * 63.0f + 0.5f) & 0x3f) << 5 ) |
+                 (((GLuint)(color[2] * 31.0f + 0.5f) & 0x1f)      );
         )
         type_case(GL_UNSIGNED_SHORT_5_5_5_1, GLushort,
             GLfloat color[4];
@@ -734,9 +738,9 @@ bool quarter_pixel(const GLvoid *src[16],
             color[src_color->alpha] = pixel.a;
             // TODO: can I macro this or something? it follows a pretty strict form.
             *d = (((GLuint)(color[3]        ) & 0x01)      ) |
-                 (((GLuint)(color[2] * 31.0f) & 0x1f) << 1 ) |
-                 (((GLuint)(color[1] * 31.0f) & 0x1f) << 6 ) |
-                 (((GLuint)(color[0] * 31.0f) & 0x1f) << 11);
+                 (((GLuint)(color[2] * 31.0f + 0.5f) & 0x1f) << 1 ) |
+                 (((GLuint)(color[1] * 31.0f + 0.5f) & 0x1f) << 6 ) |
+                 (((GLuint)(color[0] * 31.0f + 0.5f) & 0x1f) << 11);
         )
         type_case(GL_UNSIGNED_SHORT_4_4_4_4, GLushort,
             GLfloat color[4];
@@ -744,10 +748,10 @@ bool quarter_pixel(const GLvoid *src[16],
             color[src_color->green] = pixel.g;
             color[src_color->blue] = pixel.b;
             color[src_color->alpha] = pixel.a;
-            *d = (((GLushort)(color[0] * 15.0f) & 0x0f) << 12) |
-                 (((GLushort)(color[1] * 15.0f) & 0x0f) << 8 ) |
-                 (((GLushort)(color[2] * 15.0f) & 0x0f) << 4 ) |
-                 (((GLushort)(color[3] * 15.0f) & 0x0f)      );
+            *d = (((GLushort)(color[0] * 15.0f + 0.5f) & 0x0f) << 12) |
+                 (((GLushort)(color[1] * 15.0f + 0.5f) & 0x0f) << 8 ) |
+                 (((GLushort)(color[2] * 15.0f + 0.5f) & 0x0f) << 4 ) |
+                 (((GLushort)(color[3] * 15.0f + 0.5f) & 0x0f)      );
         )
         default:
             printf("LIBGL: quarter_pixel Unsupported target data type: %s\n", PrintEnum(src_type));
@@ -1313,7 +1317,7 @@ bool pixel_halfscale(const GLvoid *old, GLvoid **new,
                           (y * my + dy) * width) * pixel_size;
             pix3 = src + ((x * mx + dx) +
                           (y * my + dy) * width) * pixel_size;
-            half_pixel((GLvoid *)pix0, (GLvoid *)pix1, (GLvoid *)pix2, (GLvoid *)pix3, (GLvoid *)pos, src_color, type);
+            half_pixel((GLvoid *)pix0, (GLvoid *)pix1, (GLvoid *)pix2, (GLvoid *)pix3, (GLvoid *)pos, src_color, type, HALF(x, y));
             pos += pixel_size;
         }
     }
@@ -1357,7 +1361,7 @@ bool pixel_thirdscale(const GLvoid *old, GLvoid **new,
                           (y * my + dy) * width) * pixel_size;
             pix3 = src + ((x * mx + dx) +
                           (y * my + dy) * width) * pixel_size;
-            half_pixel((GLvoid *)pix0, (GLvoid *)pix1, (GLvoid *)pix2, (GLvoid *)pix3, (GLvoid *)tmp, src_color, type);
+            half_pixel((GLvoid *)pix0, (GLvoid *)pix1, (GLvoid *)pix2, (GLvoid *)pix3, (GLvoid *)tmp, src_color, type, HALF(x, y));
             *((GLushort*)pos) = (((GLushort)tmp[0])&0xf0)<<8 | (((GLushort)tmp[1])&0xf0)<<4 | (((GLushort)tmp[2])&0xf0) | (((GLushort)tmp[3])>>4);
             pos += dest_size;
         }
