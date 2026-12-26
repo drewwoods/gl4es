@@ -147,11 +147,14 @@ void APIENTRY_GL4ES gl4es_glCopyTexSubImage2D(GLenum target, GLint level, GLint 
             gles_glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT_OES, (GLint *) &glstate->fbo.current_fb->read_format);
             gles_glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE_OES, (GLint *) &glstate->fbo.current_fb->read_type);
         }
-        copytex = ((bound->format==GL_RGBA && bound->type==GL_UNSIGNED_BYTE) 
+        // GLES copies any framebuffer into RGB, and into LUMINANCE, which takes red as OpenGL wants (glReadPixels would mix the colors)
+        copytex = ((bound->type==GL_UNSIGNED_BYTE && (bound->format==GL_RGBA || bound->format==GL_RGB || bound->format==GL_LUMINANCE || bound->format==GL_LUMINANCE_ALPHA))
             || (bound->format==glstate->fbo.current_fb->read_format && bound->type==glstate->fbo.current_fb->read_type));
+        if(bound->shrink || bound->useratio)
+            copytex = 0;    // the texture has another size in the driver, glTexSubImage2D scales
         if (copytex || !glstate->colormask[0] || !glstate->colormask[1] || !glstate->colormask[2] || !glstate->colormask[3]) {
             gles_glCopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height);
-            if(((((bound->max_level == level) && (level || bound->mipmap_need)) && (globals4es.automipmap!=3) && (bound->mipmap_need!=0))) && !(bound->max_level==bound->base_level && bound->base_level==0)) {
+            if((((((bound->max_level == level) && (level || bound->mipmap_need)) && (bound->mipmap_need!=0)) || (bound->mipmap_auto && level==0)) && (globals4es.automipmap!=3)) && !(bound->max_level==bound->base_level && bound->base_level==0)) {
                 LOAD_GLES2_OR_OES(glGenerateMipmap);
                 if(gles_glGenerateMipmap)
                     gles_glGenerateMipmap(to_target(itarget));
