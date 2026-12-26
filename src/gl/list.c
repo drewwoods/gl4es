@@ -78,6 +78,8 @@ bool ispurerender_renderlist(renderlist_t *list) {
         return false;
     if (list->bitmaps)
         return false;
+    if (list->evals)
+        return false;
     if (list->pushattribute)
         return false;
     if (list->popattribute)
@@ -735,6 +737,9 @@ renderlist_t* append_calllist(renderlist_t *list, renderlist_t *a)
             if (list->bitmaps) {
                 (*list->bitmaps->shared)++;
             }
+            if (list->evals) {
+                (*list->evals->shared)++;
+            }
         }
         a = a->next;
     }
@@ -832,6 +837,9 @@ void free_renderlist(renderlist_t *list) {
             free(list->bitmaps->shared);
             free(list->bitmaps);
         }
+
+        if(list->evals && !((*list->evals->shared)--))
+            free_evals(list->evals);
         
         invalidate_line_arrays(list);
         if(list->final_colors)

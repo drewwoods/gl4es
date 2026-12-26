@@ -1,18 +1,19 @@
-# PR 16 · Missing evaluator surfaces in display lists
+# Evaluators in display lists
 
-[eval-list.c](eval-list.c) draws the same bilinear patch three times. The
-control net and grid are defined once outside the lists. Every draw starts
-with the vertex map disabled. The two lists contain identical commands.
+[eval-list.c](eval-list.c) calls `glMap2`, `glMapGrid2` and `glEvalMesh2`
+from display lists and reads back a pixel for each of 36 checks. Each prints
+`ok` or `FAIL` with the color it found, and the program returns 0 if all
+passed, 1 if not and 2 if it can't create a WebGL context.
 
-| Center red, left to right | Apple OpenGL 2.1 | gl4es c32ca4a9, WebGL 2 |
-| --- | ---: | ---: |
-| Draw directly | 255 | 255 |
-| Enable inside the list | 255 | 0 |
-| Also enable before compilation, then disable before playback | 255 | 255 |
+| | Failed checks |
+| --- | ---: |
+| c32ca4a9, WebGL 2 and Mesa GLES 2 | 18 |
+| fixed, WebGL 2 and Mesa GLES 2 | 0 |
+| Apple OpenGL 2.1 | 0 |
+| Mesa 25.2.8 desktop OpenGL | 1 |
 
-Both runs reported `GL_NO_ERROR`. Three orange squares should be visible.
-The middle one disappears on gl4es. This also accounts for the missing
-boiler, wheel rims and cab roof in the toy train.
+Mesa's own OpenGL fails "the normal after GL_AUTO_NORMAL": it leaves the
+last evaluated normal as the current one.
 
 ## Run from the repository root
 
@@ -39,61 +40,32 @@ emcc -O2 -Wall -Wextra -Iinclude tests/eval-list.c lib/libGL.a \
 python3 -m http.server 18766 --bind 127.0.0.1 --directory web
 ```
 
-Open [the test](http://127.0.0.1:18766/) and check the console. The program
-returns 0 for three red-channel values of 255 with no GL error, 1 for a
-mismatch and 2 if it cannot create or activate the WebGL context.
+Open [the test](http://127.0.0.1:18766/) and check the console.
 
-## Where the commands diverge
+## What went wrong
 
-[glEnable](../src/gl/enable.c) records the enable via
-[PUSH_IF_COMPILING](../src/gl/loader.h) and returns. In contrast,
-[glEvalMesh2](../src/gl/eval.c) immediately walks the grid. Its calls to
-`glEvalCoord2f` check the live map enable in `p_map`. If that flag is clear,
-the compiler emits no vertices. By the time [draw_renderlist](../src/gl/listdraw.c)
-replays the enable, the patch has been lost.
+[glEnable](../src/gl/enable.c) was recorded in the list, but
+[glEvalMesh2](../src/gl/eval.c) walked the grid at once, with the enables,
+maps and grid current while the list was compiled. A list that enabled its
+map itself lost its surfaces, because the enable hadn't taken effect yet. A
+map enabled only while compiling was drawn even if it was disabled when the
+list was called. `glMap2` and `glMapGrid2` weren't recorded either: they
+changed the current map and grid while compiling, and calling the list
+didn't set them.
 
-Three more checks on the same builds distinguish a playback fix from a
-workaround that temporarily enables evaluators while compiling. Start each
-with the visible patch and its original grid.
+## How it works now
 
-| Experiment | Native center red | gl4es |
-| --- | ---: | ---: |
-| Compile an offscreen map with X in [2,3]. Draw directly without calling the list. | 255 | 0 |
-| Compile a grid with U in [2,3]. Draw directly without calling the list. | 255 | 0 |
-| Compile only the mesh while enabled. Disable the map and replay. | 0 | 255 |
+All three are recorded in order in a stage of the render list,
+`STAGE_EVAL`, and [listdraw.c](../src/gl/listdraw.c) runs them when the list
+is called. Maps are reference counted, so a list, the lists that call it and
+the current state can share one.
 
-The first two show that `glMap2f` and `glMapGrid2f` currently change live
-state during compilation. The last shows that a list can also draw unwanted
-geometry when the caller disables the map.
+A list with evaluators isn't added to a pending glBegin/glEnd batch, because
+the maps could change before the batch is drawn.
 
-## Proposed implementation order
+## Still missing
 
-1. **Defer mesh expansion.** In [eval.c](../src/gl/eval.c), record the
-   `glEvalMesh2` mode and inclusive grid bounds when `list.compiling` is set.
-   Check argument validity at recording time. Leave map availability, enables
-   and grid lookup until playback, before entering the existing tessellator.
-   A mesh-only list can be compiled before its caller supplies any map.
-2. **Preserve ordering.** Give evaluator commands an ordered render-list
-   stage in [list.h](../src/gl/list.h) and dispatch from
-   [listdraw.c](../src/gl/listdraw.c). Keep it out of pure-geometry merges.
-   Finish any pending begin/end batch before the next list command. Verify
-   the mesh draws between the recorded enable and disable even when a
-   matrix change or another draw immediately follows it.
-3. **Record definitions.** Store grid parameters by value. For `glMap2f`
-   and `glMap2d`, copy strided control points at compilation using the
-   [existing packing routines](../src/gl/array.c). The list owns the
-   saved values. Replay must install independent evaluator storage with
-   scratch space so redefining a map or deleting a list cannot invalidate
-   the other. Cover copying and cleanup in `append_calllist` and
-   `free_renderlist` in [list.c](../src/gl/list.c).
-4. **Exercise replay.** Require the six results above, then repeat with
-   `GL_COMPILE_AND_EXECUTE` (already replayed once by
-   [glEndList](../src/gl/gl4es.c)), a nested list, modified input storage
-   and two calls with different caller grids. Compare the train's
-   `GL_MAP2_VERTEX_4` plus normal map and its `GL_MAP2_VERTEX_3` plus
-   `GL_AUTO_NORMAL` against immediate rendering with the pre-enable
-   workaround removed. Keep the shadow fix independent.
-
-Start with the 2D mesh path. Explicit `glEvalCoord*` and `glEvalPoint*`
-inside a caller's open primitive require preserving their position among
-ordinary vertices. Track those and the 1D path separately.
+- `glEvalCoord2` and `glEvalPoint2` in a list are evaluated while it's
+  compiled, with the list's own maps but the enables from outside it.
+- The 1D evaluators, `glMap1`, `glMapGrid1` and `glEvalMesh1`, aren't
+  recorded.

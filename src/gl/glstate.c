@@ -516,17 +516,13 @@ void DeleteGLState(void* oldstate) {
     // free texture zero as it's not in the list anymore
     free(state->texture.zero);
     // free eval maps
-    #define freemap(dims, name)                              \
-    { map_statef_t *m = (map_statef_t *)state->map##dims.name; \
-    if (m) {                                                \
-        free((void *)m->points);                            \
-        free(m);                                            \
-    } }
-    freemap(1, vertex3); freemap(1, vertex4); freemap(1, index); freemap(1, color4); freemap(1, normal); 
-    freemap(1, texture1); freemap(1, texture2); freemap(1, texture3); freemap(1, texture4);   
-    freemap(2, vertex3); freemap(2, vertex4); freemap(2, index); freemap(2, color4); freemap(2, normal); 
-    freemap(2, texture1); freemap(2, texture2); freemap(2, texture3); freemap(2, texture4);   
-    #undef freemap
+    #define freemaps(maps)                                              \
+    for (int i=0; i<sizeof(map_states_t)/sizeof(map_state_t*); i++)     \
+        release_map(((map_state_t **)&state->maps)[i])
+    freemaps(map1);
+    freemaps(map2);
+    if(state->eval_saved.saved) freemaps(eval_saved.map2);
+    #undef freemaps
     // free active list
     if(!state->shared_cnt && state->list.active) free_renderlist(state->list.active);
 

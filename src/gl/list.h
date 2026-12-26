@@ -6,6 +6,7 @@
 #include "../config.h"
 #include "wrap/gles.h"
 #include "attributes.h"
+#include "eval.h"
 #include "gles.h"
 
 typedef enum {
@@ -29,6 +30,7 @@ typedef enum {
 	STAGE_TEXENV,
 	STAGE_TEXGEN,
 	STAGE_POLYGON,
+    STAGE_EVAL,
 	STAGE_DRAW,
     STAGE_POSTDRAW,
 	STAGE_LAST
@@ -55,6 +57,7 @@ static int StageExclusive[] = {
 	0,  // STAGE_TEXENV
 	0,  // STAGE_TEXGEN
 	1,  // STAGE_POLYGON
+    0,  // STAGE_EVAL
 	1,  // STAGE_DRAW
     1,  // STAGE_POSTDRAW   (used for "pending", i.e. post glEnd(), in case a similar glBegin occurs)
     0   // STAGE_LAST
@@ -224,6 +227,8 @@ typedef struct _renderlist_t {
 	rasterlist_t *raster;
 
     bitmaps_t *bitmaps;
+
+    evals_t *evals;
 	
 	liststage_t	stage;
 	
@@ -358,6 +363,7 @@ void rlFogOp(renderlist_t *list, int op, const GLfloat* v);
 void rlPointParamOp(renderlist_t *list, int op, const GLfloat* v);
 void rlPointSizeOp(renderlist_t *list, GLfloat size);
 void rlFogCoordf(renderlist_t *list, GLfloat coord);
+eval_list_t *rlEval(renderlist_t *list, evalop_t op);
 /* Records `flag` as the list's current edge flag; every vertex appended
  * afterwards carries it.  Allocates list->edgeflag (and back-fills the
  * vertices already emitted with GL_TRUE) the first time a GL_FALSE flag

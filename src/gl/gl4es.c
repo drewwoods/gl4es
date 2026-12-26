@@ -890,6 +890,7 @@ void APIENTRY_GL4ES gl4es_glEndList(void) {
         glstate->list.compiling = false;
         end_renderlist(glstate->list.active);
         glstate->list.active = NULL;
+        restore_evals();
 
         if (glstate->list.mode == GL_COMPILE_AND_EXECUTE) {
         	noerrorShim();
@@ -904,6 +905,14 @@ AliasExport(void,glEndList,,());
 renderlist_t* append_calllist(renderlist_t *list, renderlist_t *a);
 void APIENTRY_GL4ES gl4es_glCallList(GLuint list) {
 	noerrorShim();
+    if (glstate->list.pending) {
+        // evaluators read the current maps and grid, so draw them now, not with the batch
+        for (renderlist_t *l = gl4es_glGetList(list); l; l = l->next)
+            if (l->evals) {
+                gl4es_flush();
+                break;
+            }
+    }
     if (glstate->list.active) {
         renderlist_t *called = gl4es_glGetList(list);
         glstate->list.active = append_calllist(glstate->list.active, called);

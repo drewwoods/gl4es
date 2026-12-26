@@ -28,6 +28,7 @@ void APIENTRY_GL4ES gl4es_glGetMapiv(GLenum target, GLenum query, GLint *v);
 
 typedef struct {
     GLenum type;
+    GLint refs;     // maps are shared by the current state and display lists
 } map_state_t;
 
 typedef struct {
@@ -42,6 +43,7 @@ typedef struct {
 
 typedef struct {
     GLenum type;
+    GLint refs;
     GLint dims, width;
     mapcoordd_t u, v;
     const GLdouble *points;
@@ -49,6 +51,7 @@ typedef struct {
 
 typedef struct {
     GLenum type;
+    GLint refs;
     GLint dims, width;
     mapcoordf_t u, v;
     const GLfloat *points;
@@ -59,6 +62,53 @@ typedef struct {
     GLfloat d;
     GLint n;
 } map_grid_t;
+
+typedef struct {
+    map_state_t *vertex3,
+                *vertex4,
+                *index,
+                *color4,
+                *normal,
+                *texture1,
+                *texture2,
+                *texture3,
+                *texture4;
+} map_states_t;
+
+// The 2D maps and the grid from before glNewList, once the list defines others
+typedef struct {
+    GLboolean    saved;
+    map_states_t map2;
+    map_grid_t   map_grid[2];
+} eval_saved_t;
+
+typedef enum {
+    EVAL_MAP2 = 1,
+    EVAL_GRID2,
+    EVAL_MESH2
+} evalop_t;
+
+// A glMap2, glMapGrid2 or glEvalMesh2 in a display list
+typedef struct {
+    evalop_t    op;
+    GLenum      target;         // EVAL_MAP2
+    map_state_t *map;
+    map_grid_t  grid[2];        // EVAL_GRID2
+    GLenum      mode;           // EVAL_MESH2
+    GLint       i1, i2, j1, j2;
+} eval_list_t;
+
+typedef struct {
+    int         count;
+    int         cap;
+    eval_list_t *list;
+    int         *shared;
+} evals_t;
+
+void release_map(map_state_t *map);
+void draw_evals(evals_t *evals);
+void free_evals(evals_t *evals);
+void restore_evals();
 
 static const GLsizei get_map_width(GLenum target) {
     switch (target) {

@@ -760,6 +760,9 @@ void draw_renderlist(renderlist_t *list) {
             gl4es_glPolygonMode(GL_FRONT_AND_BACK, list->polygon_mode);
         }
 
+        if (list->evals)
+            draw_evals(list->evals);
+
         if (! list->len)
             continue;
 

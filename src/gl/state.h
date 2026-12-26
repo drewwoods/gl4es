@@ -183,18 +183,6 @@ typedef struct {
 
 
 typedef struct {
-    map_state_t *vertex3,
-                *vertex4,
-                *index,
-                *color4,
-                *normal,
-                *texture1,
-                *texture2,
-                *texture3,
-                *texture4;
-} map_states_t;
-
-typedef struct {
 	int		top;
 	GLuint	*names;
 } namestack_t;

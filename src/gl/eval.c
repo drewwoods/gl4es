@@ -33,6 +33,40 @@ static inline map_state_t **get_map_pointer(GLenum target) {
     return NULL;
 }
 
+void release_map(map_state_t *map) {
+    if (map && !--map->refs) {
+        free((void *)((map_statef_t *)map)->points);
+        free(map);
+    }
+}
+
+// The maps and grid a list defines are current while it compiles, because
+// glEvalCoord2 in a list is evaluated then. glEndList puts back the others.
+static void save_evals() {
+    eval_saved_t *saved = &glstate->eval_saved;
+    if (saved->saved)
+        return;
+    saved->saved = GL_TRUE;
+    saved->map2 = glstate->map2;
+    memcpy(saved->map_grid, glstate->map_grid, sizeof(saved->map_grid));
+    map_state_t **maps = (map_state_t **)&saved->map2;
+    for (int i=0; i<sizeof(map_states_t)/sizeof(map_state_t*); i++)
+        if (maps[i])
+            ++maps[i]->refs;
+}
+
+void restore_evals() {
+    eval_saved_t *saved = &glstate->eval_saved;
+    if (!saved->saved)
+        return;
+    saved->saved = GL_FALSE;
+    map_state_t **maps = (map_state_t **)&glstate->map2;
+    for (int i=0; i<sizeof(map_states_t)/sizeof(map_state_t*); i++)
+        release_map(maps[i]);
+    glstate->map2 = saved->map2;
+    memcpy(glstate->map_grid, saved->map_grid, sizeof(saved->map_grid));
+}
+
 #define set_map_coords(n)         \
     map->n._1 = n##1;             \
     map->n._2 = n##2;             \
@@ -42,11 +76,7 @@ static inline map_state_t **get_map_pointer(GLenum target) {
 #define case_state(dims, magic, name)                           \
     case magic: {                                               \
         map->width = get_map_width(magic);                      \
-        map_statef_t *m = (map_statef_t *)glstate->map##dims.name; \
-        if (m) {                                                \
-            free((void *)m->points);                            \
-            free(m);                                            \
-        }                                                       \
+        release_map(glstate->map##dims.name);                   \
         glstate->map##dims.name = (map_state_t *)map;           \
         break;                                                  \
     }
@@ -68,7 +98,7 @@ void APIENTRY_GL4ES gl4es_glMap1d(GLenum target, GLdouble u1, GLdouble u2,
              GLint ustride, GLint uorder, const GLdouble *points) {
     noerrorShim();
     map_statef_t *map = malloc(sizeof(map_statef_t));
-    map->type = GL_FLOAT; map->dims = 1;
+    map->type = GL_FLOAT; map->refs = 1; map->dims = 1;
     set_map_coords(u);
     map_switch(1);
     map->points = copy_eval_double1(target, ustride, uorder, points);
@@ -78,10 +108,31 @@ void APIENTRY_GL4ES gl4es_glMap1f(GLenum target, GLfloat u1, GLfloat u2,
              GLint ustride, GLint uorder, const GLfloat *points) {
     noerrorShim();
     map_statef_t *map = malloc(sizeof(map_statef_t));
-    map->type = GL_FLOAT; map->dims = 1;
+    map->type = GL_FLOAT; map->refs = 1; map->dims = 1;
     set_map_coords(u);
     map_switch(1);
     map->points = copy_eval_float1(target, ustride, uorder, points);
+}
+
+static void set_map2(GLenum target, map_statef_t *map) {
+    map_switch(2);
+}
+
+static void new_map2(GLenum target, map_statef_t *map) {
+    if (glstate->list.compiling) {
+        if (glstate->list.begin) {
+            errorShim(GL_INVALID_OPERATION);
+            release_map((map_state_t *)map);
+            return;
+        }
+        save_evals();
+        NewStage(glstate->list.active, STAGE_EVAL);
+        eval_list_t *l = rlEval(glstate->list.active, EVAL_MAP2);
+        l->target = target;
+        l->map = (map_state_t *)map;
+        ++map->refs;
+    }
+    set_map2(target, map);
 }
 
 void APIENTRY_GL4ES gl4es_glMap2d(GLenum target, GLdouble u1, GLdouble u2,
@@ -89,11 +140,11 @@ void APIENTRY_GL4ES gl4es_glMap2d(GLenum target, GLdouble u1, GLdouble u2,
              GLint vstride, GLint vorder, const GLdouble *points) {
     noerrorShim();
     map_statef_t *map = malloc(sizeof(map_statef_t));
-    map->type = GL_FLOAT; map->dims = 2;
+    map->type = GL_FLOAT; map->refs = 1; map->dims = 2;
     set_map_coords(u);
     set_map_coords(v);
-    map_switch(2);
     map->points = copy_eval_double2(target, ustride, uorder, vstride, vorder, points);
+    new_map2(target, map);
 }
 
 void APIENTRY_GL4ES gl4es_glMap2f(GLenum target, GLfloat u1, GLfloat u2,
@@ -101,11 +152,11 @@ void APIENTRY_GL4ES gl4es_glMap2f(GLenum target, GLfloat u1, GLfloat u2,
              GLint vstride, GLint vorder, const GLfloat *points) {
     noerrorShim();
     map_statef_t *map = malloc(sizeof(map_statef_t));
-    map->type = GL_FLOAT; map->dims = 2;
+    map->type = GL_FLOAT; map->refs = 1; map->dims = 2;
     set_map_coords(u);
     set_map_coords(v);
-    map_switch(2);
-    map->points = copy_eval_float2(target, ustride, uorder, vstride, vorder, points);;
+    map->points = copy_eval_float2(target, ustride, uorder, vstride, vorder, points);
+    new_map2(target, map);
 }
 
 #undef set_map_coords
@@ -214,6 +265,8 @@ void APIENTRY_GL4ES gl4es_glMapGrid2f(GLint un, GLfloat u1, GLfloat u2,
 
      noerrorShim();
 
+    if (glstate->list.compiling)
+        save_evals();
     glstate->map_grid[0].n = un;
     glstate->map_grid[0]._1 = u1;
     glstate->map_grid[0]._2 = u2;
@@ -222,6 +275,11 @@ void APIENTRY_GL4ES gl4es_glMapGrid2f(GLint un, GLfloat u1, GLfloat u2,
     glstate->map_grid[1]._1 = v1;
     glstate->map_grid[1]._2 = v2;
     glstate->map_grid[1].d = (glstate->map_grid[1]._2 - glstate->map_grid[1]._1)/glstate->map_grid[1].n;
+    if (glstate->list.compiling) {
+        NewStage(glstate->list.active, STAGE_EVAL);
+        eval_list_t *l = rlEval(glstate->list.active, EVAL_GRID2);
+        memcpy(l->grid, glstate->map_grid, sizeof(l->grid));
+    }
 }
 
 static inline GLenum eval_mesh_prep(GLenum mode) {
@@ -260,6 +318,17 @@ void APIENTRY_GL4ES gl4es_glEvalMesh1(GLenum mode, GLint i1, GLint i2) {
 }
 
 void APIENTRY_GL4ES gl4es_glEvalMesh2(GLenum mode, GLint i1, GLint i2, GLint j1, GLint j2) {
+    if (glstate->list.compiling) {
+        // evaluated when the list is called, with the maps, grid and enables of then
+        ERROR_IN_BEGIN
+        noerrorShim();
+        NewStage(glstate->list.active, STAGE_EVAL);
+        eval_list_t *l = rlEval(glstate->list.active, EVAL_MESH2);
+        l->mode = mode;
+        l->i1 = i1; l->i2 = i2;
+        l->j1 = j1; l->j2 = j2;
+        return;
+    }
     GLenum renderMode = eval_mesh_prep(mode);
     if (! renderMode) {
         errorShim(GL_INVALID_ENUM);
@@ -300,6 +369,44 @@ void APIENTRY_GL4ES gl4es_glEvalMesh2(GLenum mode, GLint i1, GLint i2, GLint j1,
             gl4es_glEnd();
         }
     }
+}
+
+void draw_evals(evals_t *evals) {
+    GLfloat color[4], normal[3], texcoord[4];
+    memcpy(color, glstate->color, sizeof(color));
+    memcpy(normal, glstate->normal, sizeof(normal));
+    memcpy(texcoord, glstate->texcoord[0], sizeof(texcoord));
+    for (int i=0; i<evals->count; i++) {
+        eval_list_t *l = &evals->list[i];
+        switch (l->op) {
+            case EVAL_MAP2:
+                ++l->map->refs;
+                set_map2(l->target, (map_statef_t *)l->map);
+                break;
+            case EVAL_GRID2:
+                memcpy(glstate->map_grid, l->grid, sizeof(l->grid));
+                break;
+            case EVAL_MESH2:
+                gl4es_glEvalMesh2(l->mode, l->i1, l->i2, l->j1, l->j2);
+                break;
+        }
+    }
+    FLUSH_BEGINEND; // before the rest of the list
+    // evaluated colors, normals and texture coordinates aren't the current ones
+    if (memcmp(color, glstate->color, sizeof(color)))
+        gl4es_glColor4fv(color);
+    if (memcmp(normal, glstate->normal, sizeof(normal)))
+        gl4es_glNormal3fv(normal);
+    if (memcmp(texcoord, glstate->texcoord[0], sizeof(texcoord)))
+        gl4es_glMultiTexCoord4fv(GL_TEXTURE0, texcoord);
+}
+
+void free_evals(evals_t *evals) {
+    for (int i=0; i<evals->count; i++)
+        release_map(evals->list[i].map);
+    free(evals->list);
+    free(evals->shared);
+    free(evals);
 }
 
 void APIENTRY_GL4ES gl4es_glEvalPoint1(GLint i) {

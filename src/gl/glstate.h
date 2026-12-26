@@ -16,6 +16,7 @@ struct glstate_s {
     enable_state_t      enable;
     map_grid_t          map_grid[2];
     map_states_t        map1, map2;
+    eval_saved_t        eval_saved;
     khash_t(gllisthead) *headlists;         // shared
     texgen_state_t      texgen[MAX_TEX];
     texenv_state_t      texenv[MAX_TEX];

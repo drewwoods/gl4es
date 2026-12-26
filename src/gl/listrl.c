@@ -444,6 +444,22 @@ void rlPointSizeOp(renderlist_t *list, GLfloat size) {
     list->pointsize_val = size;
 }
 
+eval_list_t *rlEval(renderlist_t *list, evalop_t op) {
+    evals_t *evals = list->evals;
+    if (!evals) {
+        evals = list->evals = (evals_t*)calloc(1, sizeof(evals_t));
+        evals->shared = (int*)calloc(1, sizeof(int));
+    }
+    if (evals->count == evals->cap) {
+        evals->cap += 8;
+        evals->list = (eval_list_t*)realloc(evals->list, evals->cap*sizeof(eval_list_t));
+    }
+    eval_list_t *l = &evals->list[evals->count++];
+    memset(l, 0, sizeof(eval_list_t));
+    l->op = op;
+    return l;
+}
+
 void rlPushCall(renderlist_t *list, packed_call_t *data) {
     call_list_t *cl = &list->calls;
     if (!cl->calls) {
