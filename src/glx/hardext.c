@@ -148,6 +148,7 @@ void GetHardwareExtensions(int notest)
     hardext.maxsize = 2048;
     hardext.maxlights = 8;
     hardext.maxplanes = 6;
+    hardext.maxcolorattach = 1;
     hardext.maxdrawbuffers = 1;
     hardext.maxlinewidth = 1;
     hardext.depthbits = 16;
