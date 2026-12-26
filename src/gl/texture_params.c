@@ -298,7 +298,16 @@ void APIENTRY_GL4ES gl4es_glTexParameterfv(GLenum target, GLenum pname, const GL
     const GLint itarget = what_target(target);
     const GLuint rtarget = map_tex_target(target);
     gltexture_t *texture = glstate->texture.bound[glstate->texture.active][itarget];
-    if(!samplerParameterfv(&texture->sampler, pname, params)) {
+    glsampler_t sampler = texture->sampler;
+    if(samplerParameterfv(&sampler, pname, params)) {
+        if(memcmp(&sampler, &texture->sampler, sizeof(sampler))) {
+            FLUSH_BEGINEND;     // what's pending was drawn with the old value
+            texture->sampler = sampler;
+            // have realize_textures look at this unit again, the texture may stay bound
+            if (glstate->bound_changed < glstate->texture.active+1)
+                glstate->bound_changed = glstate->texture.active+1;
+        }
+    } else {
         LOAD_GLES(glTexParameterfv);
         GLint param = params[0];
         switch (pname) {
