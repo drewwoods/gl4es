@@ -1446,6 +1446,9 @@ void APIENTRY_GL4ES gl4es_glTexImage2D(GLenum target, GLint level, GLint interna
                                 format, type, pixels);
                 DBG(CheckGLError(1);)
             }
+            // the levels made below have no padding between their rows
+            GLint oldalign = glstate->texture.unpack_align;
+            if(oldalign!=1) gl4es_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
             // check if base_level is set... and calculate lower level mipmap
             if(bound->base_level == level && !(bound->max_level==level && level==0)) {
                 int leveln = level, nw = width, nh = height, nww=nwidth, nhh=nheight;
@@ -1502,6 +1505,7 @@ void APIENTRY_GL4ES gl4es_glTexImage2D(GLenum target, GLint level, GLint interna
                 if (ndata!=pixels)
                     free(ndata);
             }
+            if(oldalign!=1) gl4es_glPixelStorei(GL_UNPACK_ALIGNMENT, oldalign);
         /*if (bound && bound->mipmap_need && !bound->mipmap_auto && (globals4es.automipmap!=3))
             gles_glTexParameteri( rtarget, GL_GENERATE_MIPMAP, GL_FALSE );*/
         } else {
