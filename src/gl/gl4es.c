@@ -97,7 +97,7 @@ void APIENTRY_GL4ES gl4es_glNormalPointer(GLenum type, GLsizei stride, const GLv
     DBG(printf("glNormalPointer(%s, %d, %p)\n", PrintEnum(type), stride, pointer);)
     noerrorShimNoPurge();
     break_lockarrays(ATT_NORMAL);
-    clone_gl_pointer(glstate->vao->vertexattrib[ATT_NORMAL], 3, GL_FALSE);
+    clone_gl_pointer(glstate->vao->vertexattrib[ATT_NORMAL], 3, (type==GL_FLOAT)?GL_FALSE:GL_TRUE);
 }
 void APIENTRY_GL4ES gl4es_glTexCoordPointer(GLint size, GLenum type,
                      GLsizei stride, const GLvoid *pointer) {
