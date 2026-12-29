@@ -1158,6 +1158,10 @@ void draw_renderlist(renderlist_t *list) {
                     use_vbo_indices = 1;
                 } else {
                     int vbo_indices = 0;
+                    // Vertices in client memory need their indices there too: Emscripten reads
+                    // the indices to know how many vertices to upload
+                    if(!use_vbo_indices && !list->vbo_array)
+                        use_vbo_indices = 1;
                     if(!use_vbo_indices) {
                         // create VBO for indices
                         LOAD_GLES2(glGenBuffers);
