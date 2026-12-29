@@ -52,7 +52,7 @@ int adjust_vertices(GLenum mode, int nb) {
         case GL_QUADS:  // 4 points per elements
             return nb-(nb%4);
         case GL_QUAD_STRIP: // at least 4, the 2 per elements
-            return (nb>4)?(nb-(nb%2)):0;
+            return (nb>3)?(nb-(nb%2)):0;
         case GL_POLYGON:   // at least 3
             return (nb>2)?nb:0;
         default:
