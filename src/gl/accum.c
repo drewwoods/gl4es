@@ -555,6 +555,8 @@ static int accum_create_reduce_program(glesaccum_t *a) {
     }
     gles_glUseProgram(oldprog);
     a->sample_capacity = capacity;
+    SHUT_LOGD("Accum deferred RETURN reduction active (%d samples)\n",
+              a->sample_capacity);
     return 1;
 }
 
@@ -769,17 +771,32 @@ static int accum_scissor_matches(const glesaccum_t *a) {
         && a->deferred_scissor_box[3] == glstate->raster.scissor.height;
 }
 
+/* Copy the read framebuffer into a texture of the same size. Everything drawn
+ * from it is bounded by the live scissor box, so copy only that, to its own
+ * place in the texture. */
 static void accum_snapshot(glesaccum_t *a, GLuint texture) {
     LOAD_GLES(glBindTexture);
     LOAD_GLES(glCopyTexSubImage2D);
+    int x0 = 0, y0 = 0, x1 = a->width, y1 = a->height;
+    if(gl4es_glIsEnabled(GL_SCISSOR_TEST)) {
+        int x = glstate->raster.scissor.x;
+        int y = glstate->raster.scissor.y;
+        int width = glstate->raster.scissor.width;
+        int height = glstate->raster.scissor.height;
+        if(x > x0) x0 = x;
+        if(y > y0) y0 = y;
+        if(x + width < x1) x1 = x + width;
+        if(y + height < y1) y1 = y + height;
+        if(x1 <= x0 || y1 <= y0) return;
+    }
     readfboBegin();
     accum_force_tmu0();
     gles_glBindTexture(GL_TEXTURE_2D, texture);
     // TODO: GLES 3 refuses to copy from a multisampled read framebuffer
     // (WebGL resolves it first), so natively a multisampled window gets
     // nothing from GL_ACCUM and GL_LOAD; it needs a resolve first
-    gles_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0,
-                             0, 0, a->width, a->height);
+    gles_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, x0, y0,
+                             x0, y0, x1 - x0, y1 - y0);
     gles_glBindTexture(GL_TEXTURE_2D, glstate->actual_tex2d[0]);
     readfboEnd();
 }
