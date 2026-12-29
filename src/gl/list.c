@@ -783,7 +783,8 @@ void free_renderlist(renderlist_t *list) {
              * are its own malloc.  Skip it when the list was shallow-copied
              * (shared_arrays set): leaking a few bytes beats a double free. */
             if (list->edgeflag && !list->shared_arrays) free(list->edgeflag);
-            glstate->merger_used = 0;
+            if (glstate)    // NULL while gl4es closes
+                glstate->merger_used = 0;
         }
 
         if (list->material) {

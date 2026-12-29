@@ -738,9 +738,11 @@ void realize_bufferIndex()
 
 void deleteSingleBuffer(GLuint buffer) {
    LOAD_GLES(glDeleteBuffers);
-   if(glstate->bind_buffer.index == buffer) glstate->bind_buffer.index = 0;
-   else if(glstate->bind_buffer.want_index == buffer) glstate->bind_buffer.want_index = 0;
-   else if(glstate->bind_buffer.array == buffer) glstate->bind_buffer.array = 0;
+   if(glstate) {    // NULL while gl4es closes and frees the display lists
+      if(glstate->bind_buffer.index == buffer) glstate->bind_buffer.index = 0;
+      else if(glstate->bind_buffer.want_index == buffer) glstate->bind_buffer.want_index = 0;
+      else if(glstate->bind_buffer.array == buffer) glstate->bind_buffer.array = 0;
+   }
    gles_glDeleteBuffers(1, &buffer);
 }
 
